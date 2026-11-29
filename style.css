@@ -777,3 +777,19 @@ html.voll-offen, html.voll-offen body { overflow: hidden; }
 .erg-frage { font-family: var(--serif); font-style: italic; font-size: 1.05rem; color: var(--text-dim); margin-top: 0.35rem; }
 .abschluss-karte .abschluss.aendern { margin-top: 0.6rem; border-top: 1px solid var(--border); }
 .abschluss-karte .abschluss.aendern .gruppe-name { font-size: 0.85rem; color: var(--text-dim); font-weight: 600; }
+
+/* v60: Herzensmoment, Moment im Verlauf antippen, Tage wählen, Korrektur aus dem Zoom */
+.funke { display: inline-block; margin-left: 0.3rem; font-size: 0.72em; color: rgb(240, 200, 110); opacity: 0.85; vertical-align: 0.12em; font-weight: 400; }
+.summe-link { background: none; border: none; padding: 0; margin: 0; font: inherit; font-size: 0.9rem; font-weight: 600; color: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.summe.still .summe-link { font-weight: 400; }
+.summe-auch { display: block; font-size: 0.7rem; font-weight: 400; color: var(--hint); margin-top: 0.1rem; }
+.tag-filter .filter-funke::before { display: none; }
+.tag-filter .filter-funke { color: rgb(240, 200, 110); }
+.tag-filter .filter-funke.an { background: rgba(240, 200, 110, 0.14); border-color: rgba(240, 200, 110, 0.5); }
+.tag-wahl { display: grid; grid-template-columns: repeat(var(--n, 7), 1fr); gap: 0.3rem; }
+.tag-wahl .btn-klein { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.05rem; padding: 0.4rem 0.1rem; min-width: 0; line-height: 1.15; font-size: 0.74rem; }
+.tag-wahl .btn-klein.an { background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.45); color: var(--text); }
+.label-leise { display: block; margin-top: 0.55rem; font-size: 0.72rem; color: var(--hint); }
+.tag-tipp em { display: block; font-style: normal; font-size: 0.68rem; color: rgb(240, 200, 110); margin-top: 0.15rem; }
+.tag-tipp.fest { pointer-events: auto; cursor: pointer; }
+#nz-moment { margin-top: 0.4rem; }

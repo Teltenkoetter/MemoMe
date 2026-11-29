@@ -19,6 +19,8 @@ const WAHL = {
   arbeit:  { name: 'Arbeit',  icon: 'feierabend', frei: true, werte: [['etwas', 'etwas'], ['halb', 'halb'], ['normal', 'normal'], ['viel', 'viel']] },
 };
 const TAGE_KURZ = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+// Herzensmoment: wichtig, auch wenn er selten Platz hat. Nur ein kleiner Funke, nie gezählt, nie erinnert.
+const funkeHTML = (m, kl = '') => m?.herz ? `<span class="funke${kl}" title="Herzensmoment" aria-label="Herzensmoment">✦</span>` : '';
 const istArbeitstag = d => (S.einstellungen.arbeitstage || [1, 2, 3, 4, 5]).includes(d.getDay());
 const WAHL_TEXT = (art, w) => (WAHL[art].werte.find(x => x[0] === w) || [w, w])[1];
 const wahlAn = art => S.einstellungen['zeige_' + art] !== false;
@@ -351,7 +353,7 @@ function renderHeute() {
     return `<button class="kachel ${m.modus}${p ? ' gefuellt' : ''}${hatSymbol(m) ? '' : ' ohne-pikto'}" data-mid="${esc(m.id)}" type="button" aria-label="${esc(m.name)}${p ? ', heute ' + p.n + ' mal' : ''}">
       <span class="kachel-symbol" aria-hidden="true">${symbolHTML(m, 1.4)}</span>
       <span class="kachel-wert">${wert}</span>
-      <span><span class="kachel-name">${esc(m.name)}${m.angebot ? herzHTML(false, ' kachel-herz') : ''}</span>${zusatz ? '<br>' + zusatz : ''}</span>
+      <span><span class="kachel-name">${esc(m.name)}${funkeHTML(m, ' kachel-funke')}${m.angebot ? herzHTML(false, ' kachel-herz') : ''}</span>${zusatz ? '<br>' + zusatz : ''}</span>
       ${ringSVG()}
     </button>`;
   };
@@ -477,12 +479,19 @@ function arbeitSheet() {
 
 // Langer Druck auf einen Moment: mehr zu diesem Moment. Nachtragen (Ende, Dauer, heute/gestern),
 // die Einträge des Tages ändern oder entfernen, den letzten zurücknehmen. Keine versteckte Wischgeste.
-function momentZeitSheet(mid, startTag = 0) {
+function momentZeitSheet(mid, startTag = 0, opt = {}) {
   const m = moment(mid); if (!m) return;
   const tagesm = istTagesmoment(m);
   const fak = EINHEIT[m.einheit === 'std' ? 'std' : 'min'][1], einh = fak === 60 ? 'Std' : 'min';
   const hhmm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  let tag = startTag, bearbeite = null;   // 0 = heute, 1 = gestern; bearbeite = eine Runde (mehrere Tipps)
+  let tag = startTag, bearbeite = null;   // Tage zurück (0 = heute, 1 = gestern …); bearbeite = eine Runde (mehrere Tipps)
+  // Wählbare Tage: die Tage der Woche aus dem Verlauf (nur bis heute) oder die letzten sieben Tage
+  const heuteD = logTag(), zurueckVon = d => { const t = new Date(d); t.setHours(0, 0, 0, 0); return Math.round((heuteD - t) / 86400000); };   // Tage aus dem Verlauf sind Kalendertage (0 Uhr)
+  let wahl = opt.tage ? opt.tage.map(zurueckVon).filter(n => n >= 0) : [6, 5, 4, 3, 2, 1, 0];
+  if (!wahl.includes(tag)) wahl = [...wahl, tag];
+  wahl = [...new Set(wahl)].sort((a, b) => b - a);
+  const tagDatum = n => { const d = logTag(); d.setDate(d.getDate() - n); return d; };
+  const tagName = n => n === 0 ? '<span>heute</span>' : `<span>${TAGE_KURZ[tagDatum(n).getDay()]}</span><span>${tagDatum(n).getDate()}.</span>`;
   const tagBeginn = () => { const d = logTag(); d.setDate(d.getDate() - tag); return d; };
   const eintraege = () => { const a = tagBeginn(), b = new Date(a); b.setDate(b.getDate() + 1); return tapsZwischen(a, b).filter(t => t.mid === mid).sort((x, y) => x.ts - y.ts); };
   // Angezeigt werden Runden wie auf der Kachel: viermal 30 min hintereinander = ein Eintrag mit 2 Std
@@ -491,7 +500,7 @@ function momentZeitSheet(mid, startTag = 0) {
   // Chips für den Beginn: „gerade fertig“ = jetzt minus Dauer
   const CHIPS = [['fertig', 'gerade fertig'], [60, 'vor 1 h'], [120, 'vor 2 h'], [180, 'vor 3 h']];
   sheet(m.name, `
-    <div class="form-group"><label>Tag</label><div class="seg klein" id="nz-tag"><button type="button" data-wert="0" class="${tag ? '' : 'an'}">heute</button><button type="button" data-wert="1" class="${tag ? 'an' : ''}">gestern</button></div></div>
+    <div class="form-group"><label>Tag</label><div class="tag-wahl" id="nz-tag" style="--n:${wahl.length}">${wahl.map(n => `<button type="button" class="btn-klein${n === tag ? ' an' : ''}" data-wert="${n}" aria-pressed="${n === tag}">${tagName(n)}</button>`).join('')}</div></div>
     ${tagesm ? '' : `<div class="form-group" id="nz-form"><label id="nz-modus">Nachtragen · Beginn</label>
       <div class="chip-reihe" id="nz-chips">${CHIPS.map(([v, t]) => `<button type="button" class="btn-klein" data-vor="${v}">${t}</button>`).join('')}</div>
       <div class="form-reihe" style="margin-top:0.55rem">
@@ -502,7 +511,8 @@ function momentZeitSheet(mid, startTag = 0) {
     <button class="btn-leise hidden" id="nz-abbruch" type="button">Korrektur abbrechen · neu nachtragen</button>
     <div class="label" id="nz-titel" style="margin-top:1.1rem">Heute bisher</div>
     <div class="eintrag-liste" id="nz-liste"></div>
-    <button class="btn-leise" id="nz-zurueck" type="button">Letzten Tipp zurücknehmen</button>`);
+    <button class="btn-leise" id="nz-zurueck" type="button">Letzten Tipp zurücknehmen</button>
+    <button class="btn-leise" id="nz-moment" type="button">✎ Moment bearbeiten</button>`);
   let chip = 'fertig';
   const knopf = () => { if (!tagesm) $('#nz-ok').textContent = `${bearbeite != null ? 'Änderung speichern' : 'Nachtragen'} · ab ${$('#nz-zeit').value}`; };
   const chipsZeigen = () => document.querySelectorAll('#nz-chips [data-vor]').forEach(x => x.classList.toggle('an', x.dataset.vor === String(chip)));
@@ -526,7 +536,7 @@ function momentZeitSheet(mid, startTag = 0) {
   };
   const liste = () => {
     const r = rundenListe();
-    $('#nz-titel').textContent = tag ? 'Gestern' : 'Heute bisher';
+    $('#nz-titel').textContent = tag === 0 ? 'Heute bisher' : tag === 1 ? 'Gestern' : `${TAGE_KURZ[tagDatum(tag).getDay()]} ${tagDatum(tag).getDate()}.${tagDatum(tag).getMonth() + 1}.`;
     $('#nz-liste').innerHTML = r.length ? r.map((t, n) => {
       const von = new Date(t.ts - (t.min || 0) * 60000), bis = new Date(t.ts);
       const zeit = tagesm ? 'ganzer Tag' : `${t.min ? hhmm(von) + '–' : ''}${hhmm(bis)}${t.min ? ' · ' + fmtDauer(t.min) : ''}`;
@@ -548,8 +558,8 @@ function momentZeitSheet(mid, startTag = 0) {
   // eine Runde (alle ihre Tipps) entfernen; Rückgängig stellt sie wieder her
   const entfernen = ids => {
     const weg = S.taps.filter(t => ids.includes(t.id)); if (!weg.length) return;
-    S.taps = S.taps.filter(t => !ids.includes(t.id)); speichern(); renderHeute(); formZuruecksetzen(); liste();
-    toast(`${m.name}: Eintrag entfernt`, () => { S.taps.push(...weg); speichern(); renderHeute(); if ($('#nz-liste')) liste(); toast('Wiederhergestellt'); });
+    S.taps = S.taps.filter(t => !ids.includes(t.id)); speichern(); renderAlles(); formZuruecksetzen(); liste();
+    toast(`${m.name}: Eintrag entfernt`, () => { S.taps.push(...weg); speichern(); renderAlles(); if ($('#nz-liste')) liste(); toast('Wiederhergestellt'); });
   };
   document.querySelectorAll('#nz-tag button').forEach(b => b.onclick = () => {
     tag = +b.dataset.wert; document.querySelectorAll('#nz-tag button').forEach(x => x.classList.toggle('an', x === b));
@@ -576,17 +586,22 @@ function momentZeitSheet(mid, startTag = 0) {
       const r = rundenListe()[bearbeite]; if (!r) return;
       const alt = S.taps.filter(t => r.ids.includes(t.id)), neu = { id: uid(), mid, ts, min };
       S.taps = S.taps.filter(t => !r.ids.includes(t.id)); S.taps.push(neu);   // die Runde wird ein Eintrag
-      speichern(); renderHeute(); sheetZu();
-      toast(`${m.name}: geändert`, () => { S.taps = S.taps.filter(t => t.id !== neu.id); S.taps.push(...alt); speichern(); renderHeute(); toast('Wiederhergestellt'); });
+      speichern(); renderAlles(); sheetZu();
+      toast(`${m.name}: geändert`, () => { S.taps = S.taps.filter(t => t.id !== neu.id); S.taps.push(...alt); speichern(); renderAlles(); toast('Wiederhergestellt'); });
       return;
     }
     const neu = { id: uid(), mid, ts, min };
-    S.taps.push(neu); speichern(); renderHeute(); sheetZu();
-    toast(`${m.name} nachgetragen${tagesm ? '' : ' · ab ' + hhmm(new Date(ts - min * 60000))}`, () => { S.taps = S.taps.filter(t => t.id !== neu.id); speichern(); renderHeute(); toast('Zurückgenommen'); });
+    S.taps.push(neu); speichern(); renderAlles(); sheetZu();
+    toast(`${m.name} nachgetragen${tagesm ? '' : ' · ab ' + hhmm(new Date(ts - min * 60000))}`, () => { S.taps = S.taps.filter(t => t.id !== neu.id); speichern(); renderAlles(); toast('Zurückgenommen'); });
   };
   $('#nz-abbruch').onclick = () => { formZuruecksetzen(); liste(); };
   $('#nz-zurueck').onclick = () => { const e = eintraege(); if (e.length) entfernen([e[e.length - 1].id]); };
+  $('#nz-moment').onclick = () => momentSheet(mid);
   beginnSetzen(); liste();
+  if (opt.rundeId) {
+    const n = rundenListe().findIndex(r => r.ids.includes(opt.rundeId));
+    if (n >= 0) document.querySelector(`#nz-liste .eintrag-korr[data-aendern="${n}"]`)?.click();
+  }
 }
 
 // Tippen und langer Druck
@@ -708,7 +723,7 @@ function renderWoche() {
   if (taps.length) teile.push(`<div class="card"><div class="card-header"><h2>Über den Tag</h2><button type="button" class="btn-klein rechts btn-voll" id="tag-voll-auf" aria-label="Über den Tag im Vollbild">⤢</button></div>
       <div class="tag-filter" role="group" aria-label="Momente zeigen">
         ${FILTER_ARTEN.map(([k, t, c]) => `<button type="button" class="btn-klein filter-${c}${heatFilter[k] ? ' an' : ''}" data-filter="${k}" aria-pressed="${heatFilter[k]}">${t}</button>`).join('')}
-        <button type="button" class="btn-klein filter-alle${alleAn() ? ' an' : ''}" data-filter="alle" aria-pressed="${alleAn()}">Alle</button></div>
+        <button type="button" class="btn-klein filter-alle${alleAn() ? ' an' : ''}" data-filter="alle" aria-pressed="${alleAn()}">Alle</button>${herzKnopf('data-filter')}</div>
       <div id="tag-karte">${tagKarte(taps, tage)}</div>
       <p class="tag-legende">Länge = Dauer · Schleier = Arbeit · Strich = Ende</p>
       <p class="tag-legende leise">Mehr sehen: antippen · zwei Finger · lange drücken</p></div>`);
@@ -719,12 +734,14 @@ function renderWoche() {
     const pm = {};
     for (const t of runden(taps)) { const p = pm[t.mid] ||= { n: 0, min: 0 }; p.n++; p.min += t.min; }
     // gleiche Ordnung wie auf Heute: Gruppen in ihrer Reihenfolge, darin die Momente in ihrer Reihenfolge
-    const zeile = m => {
+    // zweite Gruppe: der Moment steht in beiden Gruppen, gezählt wird er nur einmal
+    const auchIn = (m, g) => { const and = g === m.gruppe ? m.gruppe2 : m.gruppe; return g && m.gruppe2 && GRUPPEN[m.gruppe2] && GRUPPEN[and] ? `<span class="summe-auch">auch in ${esc(GRUPPEN[and])}</span>` : ''; };
+    const zeile = (m, g) => {
       const p = pm[m.id];
       // nicht vorgekommen: leise dabei, ohne Null und ohne Lücke – Stoff für die Wochenreflexion
       if (!p) return `<div class="summe still">
         <button type="button" class="summe-symbol" data-licht="${esc(m.id)}" aria-pressed="false" aria-label="${esc(m.name)}">${symbolHTML(m) || '<span class="summe-punkt"></span>'}</button>
-        <span class="summe-name">${esc(m.name)}${m.angebot ? herzHTML(false, ' summe-herz') : ''}</span>
+        <button type="button" class="summe-name summe-link" data-moment="${esc(m.id)}">${esc(m.name)}${funkeHTML(m)}${m.angebot ? herzHTML(false, ' summe-herz') : ''}${auchIn(m, g)}</button>
         <span class="summe-wert">diese Woche nicht</span></div>`;
       const rgb = m.modus === 'akt' ? 'var(--akt-rgb)' : 'var(--reg-rgb)';
       let band = '';
@@ -740,7 +757,7 @@ function renderWoche() {
       }
       return `<div class="summe">
         <button type="button" class="summe-symbol${licht.has(m.id) ? ' licht' : ''}" data-licht="${esc(m.id)}" aria-pressed="${licht.has(m.id)}" aria-label="${esc(m.name)} in „Über den Tag“ hervorheben">${symbolHTML(m) || '<span class="summe-punkt"></span>'}</button>
-        <span class="summe-name">${esc(m.name)}${m.angebot ? herzHTML(['angekommen', 'getragen'].includes(notiz.angebote?.[m.id]?.an), ' summe-herz') : ''}</span>
+        <button type="button" class="summe-name summe-link" data-moment="${esc(m.id)}">${esc(m.name)}${funkeHTML(m)}${m.angebot ? herzHTML(['angekommen', 'getragen'].includes(notiz.angebote?.[m.id]?.an), ' summe-herz') : ''}${auchIn(m, g)}</button>
         <span class="summe-wert">${istTagesmoment(m) ? `<strong>${tage.filter(d => tagMit(m.id, d)).length}</strong> ${tage.filter(d => tagMit(m.id, d)).length === 1 ? 'Tag' : 'Tage'}` : `<strong>${p.n} ×</strong>${p.min ? ' · ' + fmtDauer(p.min) : ''}`}</span>
         ${band}</div>`;
     };
@@ -748,15 +765,18 @@ function renderWoche() {
     const pg = {};
     for (const t of taps) {
       const m = moment(t.mid), w = istTagesmoment(m) ? 0 : t.min || 10, g = GRUPPEN[m.gruppe] ? m.gruppe : '';
-      const e = pg[g] ||= { akt: 0, reg: 0, min: 0 };
-      if (istTagesmoment(m)) continue;   // sichtbar in der Liste, aber ohne Gewicht im Balken
-      if (m.modus === 'akt') e.akt += w; else if (m.modus === 'reg') e.reg += w; else { e.akt += w / 2; e.reg += w / 2; }
-      e.min += t.min || 0;
+      // in der zweiten Gruppe zählt der Moment für deren Balken mit (die Gesamtsumme bleibt gleich)
+      for (const gg of [g, m.gruppe2 && GRUPPEN[m.gruppe2] && m.gruppe2 !== g ? m.gruppe2 : null].filter(x => x != null)) {
+        const e = pg[gg] ||= { akt: 0, reg: 0, min: 0 };
+        if (istTagesmoment(m)) continue;   // sichtbar in der Liste, aber ohne Gewicht im Balken
+        if (m.modus === 'akt') e.akt += w; else if (m.modus === 'reg') e.reg += w; else { e.akt += w / 2; e.reg += w / 2; }
+        e.min += t.min || 0;
+      }
     }
     const maxG = Math.max(1, ...Object.values(pg).map(e => e.akt + e.reg));
     // Gruppen in der eingestellten Reihenfolge, geschlossen; darin die Momente in ihrer Reihenfolge
     // alle Momente, auch die, die diese Woche nicht vorkamen (leise, ohne Wertung)
-    const inGruppe = (m, g) => g ? m.gruppe === g : !GRUPPEN[m.gruppe];
+    const inGruppe = (m, g) => g ? m.gruppe === g || m.gruppe2 === g : !GRUPPEN[m.gruppe];
     const gz = [...Object.keys(GRUPPEN), ''].filter(g => pg[g] || S.momente.some(m => inGruppe(m, g))).map(g => {
       const e = pg[g] || { akt: 0, reg: 0, min: 0 }, breite = e.akt + e.reg ? Math.max(6, (e.akt + e.reg) / maxG * 100) : 0;
       const alle = S.momente.filter(m => inGruppe(m, g));
@@ -768,7 +788,7 @@ function renderWoche() {
         <span class="gruppe-spur"><span class="gruppe-fuell" style="width:${breite}%" role="img" aria-label="${e.akt > e.reg ? 'eher aktiv' : e.reg > e.akt ? 'eher regenerativ' : 'ausgeglichen'}">
           <span class="teil-akt" style="flex-grow:${e.akt}"></span><span class="teil-reg" style="flex-grow:${e.reg}"></span></span></span>
         <span class="gruppe-wert">${e.min ? fmtDauer(e.min) : ''}</span><span class="auf" aria-hidden="true">›</span></summary>
-        <div class="wgruppe-momente">${liste.map(zeile).join('')}</div></details>`;
+        <div class="wgruppe-momente">${liste.map(m => zeile(m, g)).join('')}</div></details>`;
     }).join('');
     teile.push(`<div class="card"><div class="card-header"><h2>Momente<span class="h2-sub">${runden(taps).length} Momente${gesamtMin ? ` · ${fmtDauer(gesamtMin)}` : ''}</span></h2><button class="btn-klein rechts btn-alle" type="button" aria-expanded="false" aria-label="Alle Zeilen öffnen"><span class="dreieck" aria-hidden="true">▸</span> Alle</button></div><div class="gruppen">${gz}</div>
       <div class="band-legende"><span class="akt">aktiv</span><span class="reg">regenerativ</span></div></div>`);
@@ -858,7 +878,7 @@ function renderWoche() {
     renderWoche(); window.scrollTo({ top: 0, behavior: 'smooth' });
   });
   const vollAuf = () => tagVollbild(taps, tage, $('#woche-kw').textContent + ' · ' + $('#woche-spanne').textContent);
-  if ($('#tag-karte')) { $('#tag-karte')._wolken = tagWolken; tagKarteGesten($('#tag-karte'), { antippen: vollAuf }); }
+  if ($('#tag-karte')) { $('#tag-karte')._wolken = tagWolken; tagKarteGesten($('#tag-karte'), { antippen: vollAuf, bearbeiten: wolkeBearbeiten }); }
   if ($('#tag-voll-auf')) $('#tag-voll-auf').onclick = vollAuf;
   document.querySelectorAll('#woche-inhalt [data-arbeit]').forEach(b => b.onclick = () => {
     S.einstellungen.arbeitInBalance = b.dataset.arbeit === '1'; speichern(); renderWoche(); renderHeute();
@@ -868,9 +888,12 @@ function renderWoche() {
   const karteNeu = () => { const s = $('#tag-karte .tag-svg'); if (s) { s.outerHTML = tagKarte(taps, tage); $('#tag-karte')._wolken = tagWolken; $('#tag-karte')._setzen?.(); } };
   document.querySelectorAll('#woche-inhalt [data-filter]').forEach(btn => btn.onclick = () => {
     const f = btn.dataset.filter;
-    filterSetzen(f);
+    if (f === 'herz') {
+      herzLichtUmschalten();
+      document.querySelectorAll('#woche-inhalt [data-licht]').forEach(x => { const an = licht.has(x.dataset.licht); x.classList.toggle('licht', an); x.setAttribute('aria-pressed', an); });
+    } else filterSetzen(f);
     document.querySelectorAll('#woche-inhalt [data-filter]').forEach(b => {
-      const an = b.dataset.filter === 'alle' ? alleAn() : heatFilter[b.dataset.filter];
+      const an = b.dataset.filter === 'alle' ? alleAn() : b.dataset.filter === 'herz' ? herzImLicht() : heatFilter[b.dataset.filter];
       b.classList.toggle('an', an); b.setAttribute('aria-pressed', an);
     });
     karteNeu();
@@ -880,7 +903,14 @@ function renderWoche() {
     const id = el.dataset.licht;
     licht.has(id) ? licht.delete(id) : licht.add(id);
     document.querySelectorAll(`#woche-inhalt [data-licht="${CSS.escape(id)}"]`).forEach(x => { x.classList.toggle('licht', licht.has(id)); x.setAttribute('aria-pressed', licht.has(id)); });
+    document.querySelectorAll('#woche-inhalt [data-filter="herz"]').forEach(b => { b.classList.toggle('an', herzImLicht()); b.setAttribute('aria-pressed', herzImLicht()); });
     karteNeu();
+  });
+  // Moment antippen: nachtragen an einem Tag dieser Woche, Einträge korrigieren, Moment bearbeiten
+  document.querySelectorAll('#woche-inhalt [data-moment]').forEach(el => el.onclick = () => {
+    const letzter = new Date(tage[6]); letzter.setHours(0, 0, 0, 0);
+    const bis = Math.max(0, Math.round((logTag() - letzter) / 86400000));
+    momentZeitSheet(el.dataset.moment, bis, { tage });
   });
   // Woche abschließen
   const notizSchreiben = () => (S.wochen[wk] ||= {});
@@ -924,6 +954,11 @@ const FILTER_ARTEN = [['erholsam', 'erholsam', 'reg'], ['fuermich', 'für mich',
 const alleAn = () => FILTER_ARTEN.every(([k]) => heatFilter[k]);
 const keinFilter = () => !FILTER_ARTEN.some(([k]) => heatFilter[k]);
 // „Alle“ ist ein Schalter: alles an → alles aus, sonst alles an
+const herzMomente = () => S.momente.filter(m => m.herz);
+const herzImLicht = () => herzMomente().length > 0 && herzMomente().every(m => licht.has(m.id));
+// ✦ Herzensmomente: setzt den Scheinwerfer auf alle Herzensmomente (vorübergehend, wie ein einzelner Scheinwerfer)
+const herzLichtUmschalten = () => { const an = !herzImLicht(); herzMomente().forEach(m => an ? licht.add(m.id) : licht.delete(m.id)); };
+const herzKnopf = attr => herzMomente().length ? `<button type="button" class="btn-klein filter-funke${herzImLicht() ? ' an' : ''}" ${attr}="herz" aria-pressed="${herzImLicht()}">✦ Herzensmomente</button>` : '';
 const filterSetzen = f => { if (f === 'alle') { const an = !alleAn(); FILTER_ARTEN.forEach(([k]) => { heatFilter[k] = an; }); } else heatFilter[f] = !heatFilter[f]; };
 // Scheinwerfer: hervorgehobene Momente (nur bis zum nächsten Wechsel zwischen Heute und Verlauf)
 const licht = new Set();
@@ -1001,7 +1036,7 @@ function tagKarte(taps, tage, opt = {}) {
     const von = new Date(p.t.ts - (p.t.min || 0) * 60000), bis = new Date(p.t.ts);
     const zeit = `${tagNamen[i]} ${pad(von.getHours())}:${pad(von.getMinutes())}${p.t.min ? `–${pad(bis.getHours())}:${pad(bis.getMinutes())}` : ''}`;
     const gew = gewichtZu(p.m, p.t.ts);
-    return { cx: x(i) + ((p.t.ts / 60000) % 7 - 3) * 0.9, cy: y(stunde(p.d)), rx: BREITE[gew], ry: halb + 8, gew, art: p.art, licht: licht.has(p.m.id), name: p.m.name, zeit };
+    return { mid: p.m.id, rundeId: p.t.ids?.[0], tag: logTag(p.d).getTime(), cx: x(i) + ((p.t.ts / 60000) % 7 - 3) * 0.9, cy: y(stunde(p.d)), rx: BREITE[gew], ry: halb + 8, gew, art: p.art, licht: licht.has(p.m.id), name: p.m.name, zeit };
   }).sort((a, b) => (a.licht - b.licht) || (RANG[a.art] - RANG[b.art]));   // aktiv unten, erholsam oben, Scheinwerfer ganz oben
   // Länge = Dauer, Breite und Leuchten = Bedeutung. Bedeutende Momente bekommen einen feinen Hof, wie kleine Leuchttürme.
   const blass = licht.size > 0;
@@ -1151,13 +1186,16 @@ function tagKarteGesten(box, opt = {}) {
   if (voll) box.addEventListener('dblclick', () => zurueck());
 
   // Langer Druck
-  let tippTimer, tippStart, lang = false;
+  let tippTimer, tippStart, lang = false, aktuell = null, fest = null, festTimer;
   const tipp = document.createElement('div');
   tipp.className = 'tag-tipp'; tipp.setAttribute('role', 'status');
   box.appendChild(tipp);
-  function tippEnde() { clearTimeout(tippTimer); tippTimer = null; tipp.classList.remove('an'); }
+  function tippEnde() { clearTimeout(tippTimer); clearTimeout(festTimer); tippTimer = null; fest = null; tipp.classList.remove('an', 'fest'); }
+  // nach dem langen Druck bleibt das Schild kurz stehen; ein Tipp darauf öffnet die Korrektur dieses Eintrags
+  tipp.addEventListener('click', e => { e.stopPropagation(); if (!fest || !opt.bearbeiten) return; const w = fest; tippEnde(); opt.bearbeiten(w); });
   box.addEventListener('pointerdown', e => {
-    if (!e.isPrimary || start) return;
+    if (!e.isPrimary || start || e.target.closest('.tag-tipp')) return;
+    if (fest) tippEnde();
     tippStart = [e.clientX, e.clientY]; lang = false; gezoomt = false;
     clearTimeout(tippTimer);
     tippTimer = setTimeout(() => {
@@ -1167,8 +1205,8 @@ function tagKarteGesten(box, opt = {}) {
       let best = null, wert = 2.2;
       wolken().forEach(w => { const v = ((px - w.cx) / w.rx) ** 2 + ((py - w.cy) / w.ry) ** 2; if (v < wert) { wert = v; best = w; } });
       if (!best) return;
-      lang = true;
-      tipp.innerHTML = `<strong>${esc(best.name)}</strong><span>${best.zeit}</span>`;
+      lang = true; aktuell = best;
+      tipp.innerHTML = `<strong>${esc(best.name)}</strong><span>${best.zeit}</span>${opt.bearbeiten ? '<em>antippen → ändern</em>' : ''}`;
       const br = box.getBoundingClientRect();
       // Mitte über der Wolke, aber immer gut 70 px über dem Finger
       const lx = r.left - br.left + (best.cx - vb.x) / vb.width * r.width;
@@ -1183,7 +1221,15 @@ function tagKarteGesten(box, opt = {}) {
   box.addEventListener('pointermove', e => {
     if (tippTimer && !tipp.classList.contains('an') && Math.hypot(e.clientX - tippStart[0], e.clientY - tippStart[1]) > 8) tippEnde();
   });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => box.addEventListener(n, tippEnde));
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => box.addEventListener(n, e => {
+    if (e.target.closest?.('.tag-tipp')) return;
+    if (fest) return;
+    if (n === 'pointerup' && lang && aktuell && opt.bearbeiten && tipp.classList.contains('an')) {
+      clearTimeout(tippTimer); tippTimer = null; fest = aktuell; tipp.classList.add('fest');
+      festTimer = setTimeout(tippEnde, 4000); return;
+    }
+    tippEnde();
+  }));
   box.addEventListener('contextmenu', e => e.preventDefault());
   // Karte antippen (kein langer Druck, kein Zoomen, nicht verschoben): Vollbild
   if (opt.antippen) box.addEventListener('click', e => {
@@ -1194,12 +1240,20 @@ function tagKarteGesten(box, opt = {}) {
   setzen();
 }
 
+// Wolke aus „Über den Tag“ korrigieren: Fenster des Moments am richtigen Tag, Eintrag schon in der Korrektur
+function wolkeBearbeiten(w) {
+  const n = Math.max(0, Math.round((logTag() - new Date(w.tag)) / 86400000));
+  const start = wocheStart(new Date(w.tag)), tage = [];
+  for (let i = 0; i < 7; i++) { const d = new Date(start); d.setDate(d.getDate() + i); tage.push(d); }
+  momentZeitSheet(w.mid, n, { tage, rundeId: w.rundeId });
+}
+
 // Über den Tag im Vollbild: volle Höhe, Zoom bleibt stehen, Tage und Uhrzeiten bleiben am Rand
 function tagVollbild(taps, tage, titel) {
   const v = document.createElement('div');
   v.id = 'tag-voll'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-label', 'Über den Tag, Vollbild');
   const filterKnoepfe = () => `${FILTER_ARTEN.map(([k, t, c]) => `<button type="button" class="btn-klein filter-${c}${heatFilter[k] ? ' an' : ''}" data-vfilter="${k}" aria-pressed="${heatFilter[k]}">${t}</button>`).join('')}
-    <button type="button" class="btn-klein filter-alle${alleAn() ? ' an' : ''}" data-vfilter="alle" aria-pressed="${alleAn()}">Alle</button>`;
+    <button type="button" class="btn-klein filter-alle${alleAn() ? ' an' : ''}" data-vfilter="alle" aria-pressed="${alleAn()}">Alle</button>${herzKnopf('data-vfilter')}`;
   v.innerHTML = `<div class="voll-kopf"><div><h2>Über den Tag</h2><div class="voll-sub">${esc(titel)}</div></div>
       <button class="btn-modal-close" id="voll-zu" type="button" aria-label="Schließen">✕</button></div>
     <div class="tag-filter" role="group" aria-label="Momente zeigen">${filterKnoepfe()}</div>
@@ -1214,7 +1268,7 @@ function tagVollbild(taps, tage, titel) {
     box._wolken = tagWolken;
     const geo = tagGeo;
     tagKarteGesten(box, {
-      voll: true, schliessen: zu,
+      voll: true, schliessen: zu, bearbeiten: w => { zu(); wolkeBearbeiten(w); },
       achsen: (k, tx, ty) => {
         const proH = geo.proStunde * k, schritt = proH > 44 ? 1 : proH > 22 ? 2 : 4, Hh = box.clientHeight, Bw = box.clientWidth;
         let ys = '';
@@ -1240,7 +1294,7 @@ function tagVollbild(taps, tage, titel) {
   v.querySelector('.tag-filter').onclick = e => {
     const b = e.target.closest('[data-vfilter]'); if (!b) return;
     const f = b.dataset.vfilter;
-    filterSetzen(f);
+    if (f === 'herz') herzLichtUmschalten(); else filterSetzen(f);
     v.querySelector('.tag-filter').innerHTML = filterKnoepfe();
     zeichnen();
   };
@@ -1373,8 +1427,11 @@ function momentSheet(id, gruppeVorwahl) {
       <p class="form-hinweis">Bedeutende Momente leuchten im Verlauf breiter und heller, wie kleine Leuchttürme, auch wenn sie kurz waren. Zählt nicht in die Balance.</p></div>
     <div class="form-group"><label class="schalter-zeile" for="m-angebot"><input type="checkbox" id="m-angebot"${m.angebot ? ' checked' : ''}><span>Angebot für andere</span></label>
       <p class="form-hinweis">Zeigt ein kleines Herz. Beim Wochenabschluss kannst du festhalten, wie es ankam.</p></div>
+    <div class="form-group"><label class="schalter-zeile" for="m-herz"><input type="checkbox" id="m-herz"${m.herz ? ' checked' : ''}><span>Herzensmoment ✦</span></label>
+      <p class="form-hinweis">Ein Moment, der dir wichtig ist, auch wenn er selten Platz hat. Zeigt einen kleinen Funken. Wird nicht gezählt und nicht erinnert.</p></div>
     <div class="form-reihe">
-      <div class="form-group"><label for="m-gruppe">Gruppe</label><select id="m-gruppe">${Object.entries(GRUPPEN).map(([k, t]) => `<option value="${k}"${m.gruppe === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+      <div class="form-group"><label for="m-gruppe">Gruppe</label><select id="m-gruppe">${Object.entries(GRUPPEN).map(([k, t]) => `<option value="${k}"${m.gruppe === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+        <label for="m-gruppe2" class="label-leise">Auch in (Verlauf)</label><select id="m-gruppe2"><option value="">–</option>${Object.entries(GRUPPEN).map(([k, t]) => `<option value="${k}"${m.gruppe2 === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
       <div class="form-group"><label for="m-dauer">Dauer</label><input type="number" id="m-dauer" min="0" max="9999" step="any" inputmode="decimal" value="${+((m.dauer || 0) / EINHEIT[m.einheit || 'min'][1]).toFixed(2)}">
         <div class="seg klein einheit-seg" id="m-einheit">${Object.entries(EINHEIT).map(([k, [t]]) => `<button type="button" data-wert="${k}" class="${(m.einheit || 'min') === k ? 'an' : ''}">${t}</button>`).join('')}</div></div>
     </div>
@@ -1416,7 +1473,8 @@ function momentSheet(id, gruppeVorwahl) {
     delete m.unter;
     Object.assign(m, { name, icon: icon || 'kein', symbol: icon && icon !== 'kein' ? '' : m.symbol, modus, gruppe: $('#m-gruppe').value,
       dauer: Math.round((parseFloat(String($('#m-dauer').value).replace(',', '.')) || 0) * EINHEIT[einheit][1]), einheit: einheit === 'min' ? undefined : einheit, etwa: zahl($('#m-etwa').value), genugTag: zahl($('#m-genug').value),
-      angebot: $('#m-angebot').checked || undefined });
+      angebot: $('#m-angebot').checked || undefined, herz: $('#m-herz').checked || undefined,
+      gruppe2: $('#m-gruppe2').value && $('#m-gruppe2').value !== $('#m-gruppe').value ? $('#m-gruppe2').value : undefined });
     const vorher = m.gewicht || 'normal';
     const fertig = rueckwirkend => {
       if (gewicht !== vorher) {
