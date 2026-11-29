@@ -19,8 +19,8 @@ const WAHL = {
   arbeit:  { name: 'Arbeit',  icon: 'feierabend', frei: true, werte: [['etwas', 'etwas'], ['halb', 'halb'], ['normal', 'normal'], ['viel', 'viel']] },
 };
 const TAGE_KURZ = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
-// Herzensmoment: wichtig, auch wenn er selten Platz hat. Nur ein kleiner Funke, nie gezählt, nie erinnert.
-const funkeHTML = (m, kl = '') => m?.herz ? `<span class="funke${kl}" title="Herzensmoment" aria-label="Herzensmoment">✦</span>` : '';
+// Sternchenmoment: wichtig, auch wenn er selten Platz hat. Nur ein kleiner Funke, nie gezählt, nie erinnert.
+const funkeHTML = (m, kl = '') => m?.herz ? `<span class="funke${kl}" title="Sternchenmoment" aria-label="Sternchenmoment">✦</span>` : '';
 const istArbeitstag = d => (S.einstellungen.arbeitstage || [1, 2, 3, 4, 5]).includes(d.getDay());
 const WAHL_TEXT = (art, w) => (WAHL[art].werte.find(x => x[0] === w) || [w, w])[1];
 const wahlAn = art => S.einstellungen['zeige_' + art] !== false;
@@ -265,8 +265,9 @@ function balance(taps, tage) {
   for (const t of taps) {
     const m = moment(t.mid); if (!m || istTagesmoment(m)) continue;   // Tagesmomente zählen nicht in die Balance
     const w = t.min || 10; // Momente ohne Dauer zählen leicht mit
-    if (m.modus === 'akt') akt += w;
-    else if (m.modus === 'reg') reg += w;
+    const mo = modusZu(m, t.ts);
+    if (mo === 'akt') akt += w;
+    else if (mo === 'reg') reg += w;
     else { akt += w / 2; reg += w / 2; }
   }
   const sum = akt + reg;
@@ -769,7 +770,8 @@ function renderWoche() {
       for (const gg of [g, m.gruppe2 && GRUPPEN[m.gruppe2] && m.gruppe2 !== g ? m.gruppe2 : null].filter(x => x != null)) {
         const e = pg[gg] ||= { akt: 0, reg: 0, min: 0 };
         if (istTagesmoment(m)) continue;   // sichtbar in der Liste, aber ohne Gewicht im Balken
-        if (m.modus === 'akt') e.akt += w; else if (m.modus === 'reg') e.reg += w; else { e.akt += w / 2; e.reg += w / 2; }
+        const mo = modusZu(m, t.ts);
+        if (mo === 'akt') e.akt += w; else if (mo === 'reg') e.reg += w; else { e.akt += w / 2; e.reg += w / 2; }
         e.min += t.min || 0;
       }
     }
@@ -848,7 +850,7 @@ function renderWoche() {
     </div>`;
   if (zeigeAbschluss) {
     const archiv = wocheVersatz < 0;
-    const titel = archiv ? 'Was bleibt' : notiz.abgeschlossen ? 'Woche abgeschlossen' : 'Wochenabschluss';
+    const titel = 'Was bleibt';
     const karte = `<div class="card abschluss-karte"><div class="card-header"><h2>${titel}</h2></div>
       <div class="abschluss-ergebnis">${ergebnis || '<p class="leer-text">Ohne Notiz abgeschlossen.</p>'}</div>
       <details class="wgruppe abschluss aendern"><summary class="gruppe-zeile rueck-zeile"><span class="gruppe-name">Ändern</span><span></span><span class="auf" aria-hidden="true">›</span></summary>${eingaben}</details></div>`;
@@ -857,11 +859,11 @@ function renderWoche() {
       <span class="gruppe-name">Woche abschließen</span><span></span><span class="auf" aria-hidden="true">›</span></summary>${eingaben}</details></div>`);
   }
 
-  // Rückschau: die eigenen Sätze aus „Woche abschließen“, neueste zuerst. Wochen ohne Satz fehlen einfach.
-  // Nur in der laufenden Woche (am Wochenende); im Archiv steht der Satz schon unter „Woche abgeschlossen“.
+  // „Was blieb“ (Rückschau): die eigenen Sätze aus „Woche abschließen“, neueste zuerst. Wochen ohne Satz fehlen einfach.
+  // Nur in der laufenden Woche (am Wochenende); im Archiv steht der Satz schon unter „Was bleibt“.
   const saetze = Object.entries(S.wochen || {}).filter(([, n]) => n.satz).map(([k, n]) => ({ k, n, st: n.start || wocheAusKey(k) })).sort((a, b) => b.st - a.st);
   if (saetze.length && wocheVersatz === 0 && wochenende) teile.push(`<div class="card"><details class="wgruppe rueckschau" open><summary class="gruppe-zeile rueck-zeile">
-      <span class="gruppe-name">Rückschau<span class="gruppe-anzahl">${saetze.length === 1 ? 'ein Satz' : saetze.length + ' Sätze'}</span></span><span class="auf" aria-hidden="true">›</span></summary>
+      <span class="gruppe-name">Was blieb<span class="gruppe-anzahl">${saetze.length === 1 ? 'ein Satz' : saetze.length + ' Sätze'}</span></span><span class="auf" aria-hidden="true">›</span></summary>
     <div class="rueckschau-liste">${saetze.map(({ k, n, st }) => {
       const a = new Date(st), e = new Date(st); e.setDate(e.getDate() + 6);
       const f = { day: 'numeric', month: 'short' };
@@ -956,9 +958,9 @@ const keinFilter = () => !FILTER_ARTEN.some(([k]) => heatFilter[k]);
 // „Alle“ ist ein Schalter: alles an → alles aus, sonst alles an
 const herzMomente = () => S.momente.filter(m => m.herz);
 const herzImLicht = () => herzMomente().length > 0 && herzMomente().every(m => licht.has(m.id));
-// ✦ Herzensmomente: setzt den Scheinwerfer auf alle Herzensmomente (vorübergehend, wie ein einzelner Scheinwerfer)
+// ✦ Sternchenmomente: setzt den Scheinwerfer auf alle Sternchenmomente (vorübergehend, wie ein einzelner Scheinwerfer)
 const herzLichtUmschalten = () => { const an = !herzImLicht(); herzMomente().forEach(m => an ? licht.add(m.id) : licht.delete(m.id)); };
-const herzKnopf = attr => herzMomente().length ? `<button type="button" class="btn-klein filter-funke${herzImLicht() ? ' an' : ''}" ${attr}="herz" aria-pressed="${herzImLicht()}">✦ Herzensmomente</button>` : '';
+const herzKnopf = attr => herzMomente().length ? `<button type="button" class="btn-klein filter-funke${herzImLicht() ? ' an' : ''}" ${attr}="herz" aria-pressed="${herzImLicht()}">✦ Sternchenmomente</button>` : '';
 const filterSetzen = f => { if (f === 'alle') { const an = !alleAn(); FILTER_ARTEN.forEach(([k]) => { heatFilter[k] = an; }); } else heatFilter[f] = !heatFilter[f]; };
 // Scheinwerfer: hervorgehobene Momente (nur bis zum nächsten Wechsel zwischen Heute und Verlauf)
 const licht = new Set();
@@ -972,6 +974,12 @@ function gewichtZu(m, ts) {
   if (m.gewichtAb?.length) { g = m.gewichtAb[0].g; for (const e of m.gewichtAb) if (e.ab <= ts) g = e.g; }
   return BEDEUTUNG[g] ? g : 'normal';
 }
+// Modus zum Zeitpunkt eines Eintrags: modusAb merkt sich, ab wann welcher Modus gilt („ab jetzt“), wie bei der Bedeutung
+function modusZu(m, ts) {
+  let mo = m.modus;
+  if (m.modusAb?.length) { mo = m.modusAb[0].m; for (const e of m.modusAb) if (e.ab <= ts) mo = e.m; }
+  return mo;
+}
 const REFLEXION = ['Was hat dir diese Woche gutgetan?', 'Welche Ruheinsel möchtest du behalten?', 'Was darf nächste Woche etwas weniger sein?', 'Wofür bist du diese Woche dankbar?'];
 // Art eines Moments in der Karte: erholsam, aktiv für mich oder aktiv
 const ART = { reg: 'reg', beides: 'mich', akt: 'akt' };
@@ -984,7 +992,7 @@ function tagKarte(taps, tage, opt = {}) {
   const ohne = opt.achsen === false;
   const W = 320, H = opt.H || 300, L = ohne ? 4 : 30, R = ohne ? 4 : 8, T = 10, B = ohne ? 10 : 26;
   // getippt wird am Ende: die Wolke liegt auf der Mitte des Moments
-  const pts = runden(taps).map(t => { const m = moment(t.mid); return { t, m, art: m && (ART[m.modus] || 'reg'), d: new Date(t.ts - (t.min || 0) * 30000) }; })
+  const pts = runden(taps).map(t => { const m = moment(t.mid); return { t, m, art: m && (ART[modusZu(m, t.ts)] || 'reg'), d: new Date(t.ts - (t.min || 0) * 30000) }; })
     .filter(p => p.m && !istTagesmoment(p.m) && (heatFilter[ART_FILTER[p.art]] || licht.has(p.m.id)));
   // nach Mitternacht bis zum Tageswechsel: 24, 25, 26 … in derselben Spalte
   const stunde = d => { const h = d.getHours() + d.getMinutes() / 60; return h < WECHSEL_H() ? h + 24 : h; };
@@ -1019,7 +1027,7 @@ function tagKarte(taps, tage, opt = {}) {
     S.momente.filter(istTagesmoment).forEach(m => {
       for (let k = 0; k < NACH.length; k++) {
         const v = new Date(d); v.setDate(v.getDate() - k);
-        if (tagMit(m.id, v)) { if (NACH[k] > st) { st = NACH[k]; art = ART[m.modus] || 'reg'; } break; }
+        if (tagMit(m.id, v)) { if (NACH[k] > st) { st = NACH[k]; art = ART[modusZu(m, v.getTime())] || 'reg'; } break; }
       }
     });
     if (!st) return '';
@@ -1427,7 +1435,7 @@ function momentSheet(id, gruppeVorwahl) {
       <p class="form-hinweis">Bedeutende Momente leuchten im Verlauf breiter und heller, wie kleine Leuchttürme, auch wenn sie kurz waren. Zählt nicht in die Balance.</p></div>
     <div class="form-group"><label class="schalter-zeile" for="m-angebot"><input type="checkbox" id="m-angebot"${m.angebot ? ' checked' : ''}><span>Angebot für andere</span></label>
       <p class="form-hinweis">Zeigt ein kleines Herz. Beim Wochenabschluss kannst du festhalten, wie es ankam.</p></div>
-    <div class="form-group"><label class="schalter-zeile" for="m-herz"><input type="checkbox" id="m-herz"${m.herz ? ' checked' : ''}><span>Herzensmoment ✦</span></label>
+    <div class="form-group"><label class="schalter-zeile" for="m-herz"><input type="checkbox" id="m-herz"${m.herz ? ' checked' : ''}><span>Sternchenmoment ✦</span></label>
       <p class="form-hinweis">Ein Moment, der dir wichtig ist, auch wenn er selten Platz hat. Zeigt einen kleinen Funken. Wird nicht gezählt und nicht erinnert.</p></div>
     <div class="form-reihe">
       <div class="form-group"><label for="m-gruppe">Gruppe</label><select id="m-gruppe">${Object.entries(GRUPPEN).map(([k, t]) => `<option value="${k}"${m.gruppe === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
@@ -1471,12 +1479,17 @@ function momentSheet(id, gruppeVorwahl) {
     if (!name) { $('#m-name').focus(); $('#m-name').placeholder = 'Bitte einen Namen eingeben'; return; }
     const zahl = v => { const n = parseInt(v, 10); return n > 0 ? n : undefined; };
     delete m.unter;
+    const vorherModus = m.modus;
     Object.assign(m, { name, icon: icon || 'kein', symbol: icon && icon !== 'kein' ? '' : m.symbol, modus, gruppe: $('#m-gruppe').value,
       dauer: Math.round((parseFloat(String($('#m-dauer').value).replace(',', '.')) || 0) * EINHEIT[einheit][1]), einheit: einheit === 'min' ? undefined : einheit, etwa: zahl($('#m-etwa').value), genugTag: zahl($('#m-genug').value),
       angebot: $('#m-angebot').checked || undefined, herz: $('#m-herz').checked || undefined,
       gruppe2: $('#m-gruppe2').value && $('#m-gruppe2').value !== $('#m-gruppe').value ? $('#m-gruppe2').value : undefined });
     const vorher = m.gewicht || 'normal';
     const fertig = rueckwirkend => {
+      if (modus !== vorherModus && vorherModus) {
+        if (rueckwirkend) delete m.modusAb;
+        else m.modusAb = [...(m.modusAb?.length ? m.modusAb : [{ ab: 0, m: vorherModus }]), { ab: Date.now(), m: modus }];
+      }
       if (gewicht !== vorher) {
         if (rueckwirkend) delete m.gewichtAb;
         else m.gewichtAb = [...(m.gewichtAb?.length ? m.gewichtAb : [{ ab: 0, g: vorher }]), { ab: Date.now(), g: gewicht }];
@@ -1485,9 +1498,11 @@ function momentSheet(id, gruppeVorwahl) {
       if (neu) S.momente.push(m); else S.momente[S.momente.findIndex(x => x.id === m.id)] = m;
       speichern(); sheetZu(); renderAlles(); toast(neu ? `${name} angelegt` : 'Gespeichert');
     };
-    // nur fragen, wenn sich die Bedeutung ändert und es schon Einträge gibt
-    if (neu || gewicht === vorher || !S.taps.some(t => t.mid === m.id)) return fertig(true);
-    sheet('Bedeutung', `<p class="card-text">„${esc(name)}“ hat jetzt die Bedeutung <strong>${gewicht}</strong>. Ab wann soll das gelten?</p>
+    // nur fragen, wenn sich Modus oder Bedeutung ändern und es schon Einträge gibt
+    const neuModus = vorherModus && modus !== vorherModus, neuGewicht = gewicht !== vorher;
+    if (neu || (!neuModus && !neuGewicht) || !S.taps.some(t => t.mid === m.id)) return fertig(true);
+    const was = [neuModus ? `ist jetzt <strong>${{ akt: 'aktiv', reg: 'erholsam', beides: 'aktiv für mich' }[modus]}</strong>` : '', neuGewicht ? `hat jetzt die Bedeutung <strong>${gewicht}</strong>` : ''].filter(Boolean).join(' und ');
+    sheet(neuModus && neuGewicht ? 'Modus und Bedeutung' : neuModus ? 'Modus' : 'Bedeutung', `<p class="card-text">„${esc(name)}“ ${was}. Ab wann soll das gelten?</p>
       <div class="btn-reihe"><button class="btn-primary" id="gew-jetzt" type="button">Ab jetzt</button><button class="btn-leise" id="gew-alle" type="button">Auch für frühere Einträge</button></div>`);
     $('#gew-jetzt').onclick = () => fertig(false);
     $('#gew-alle').onclick = () => fertig(true);
