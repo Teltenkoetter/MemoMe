@@ -793,3 +793,14 @@ html.voll-offen, html.voll-offen body { overflow: hidden; }
 .tag-tipp em { display: block; font-style: normal; font-size: 0.68rem; color: rgb(240, 200, 110); margin-top: 0.15rem; }
 .tag-tipp.fest { pointer-events: auto; cursor: pointer; }
 #nz-moment { margin-top: 0.4rem; }
+
+/* v62: Notizen an Einträgen */
+.leise-inline { font-weight: 400; color: var(--hint); }
+.eintrag-notiz { display: block; font-size: 0.78rem; color: var(--text-dim); font-weight: 400; margin-top: 0.1rem; overflow-wrap: anywhere; }
+.tag-tipp i { display: block; font-style: italic; font-size: 0.74rem; color: var(--text); opacity: 0.85; }
+#toast-notiz { background: transparent; color: rgb(var(--reg-rgb)); border: 1px solid rgba(var(--reg-rgb), 0.55); }
+.notiz-liste { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.3rem 0 0.9rem; }
+.notiz-zeile { display: grid; grid-template-columns: 2rem 1fr; column-gap: 0.4rem; font-size: 0.9rem; }
+.notiz-tag { color: var(--text-dim); font-size: 0.78rem; padding-top: 0.1rem; }
+.notiz-text { font-family: 'Instrument Serif', serif; font-style: italic; font-size: 1.05rem; line-height: 1.25; }
+.notiz-moment { grid-column: 2; font-size: 0.72rem; color: var(--hint); }

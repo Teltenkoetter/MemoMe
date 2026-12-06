@@ -215,8 +215,8 @@ function runden(taps) {
   const letzte = {}, aus = [];
   [...taps].sort((a, b) => a.ts - b.ts).forEach(t => {
     const r = letzte[t.mid], fenster = Math.max(t.min || 0, 3) * 60000;
-    if (r && t.ts - r.ts <= fenster) { r.ts = t.ts; r.min += t.min || 0; r.tipps++; r.ids.push(t.id); return; }
-    aus.push(letzte[t.mid] = { mid: t.mid, ts: t.ts, min: t.min || 0, tipps: 1, ids: [t.id] });
+    if (r && t.ts - r.ts <= fenster) { r.ts = t.ts; r.min += t.min || 0; r.tipps++; r.ids.push(t.id); r.notiz ||= t.notiz; return; }
+    aus.push(letzte[t.mid] = { mid: t.mid, ts: t.ts, min: t.min || 0, tipps: 1, ids: [t.id], notiz: t.notiz });
   });
   return aus;
 }
@@ -393,7 +393,8 @@ function zaehlen(mid) {
   S.taps.push(neu);
   speichern(); renderHeute();
   // kurz „Rückgängig“ anbieten, falls daneben getippt
-  toast(m.name, () => { S.taps = S.taps.filter(t => t.id !== neu.id); speichern(); renderHeute(); toast('Zurückgenommen'); });
+  toast(m.name, () => { S.taps = S.taps.filter(t => t.id !== neu.id); speichern(); renderHeute(); toast('Zurückgenommen'); },
+    m.notizen && !istTagesmoment(m) ? () => momentZeitSheet(mid, 0, { rundeId: neu.id, notiz: true }) : null);
   const el = document.querySelector(`.kachel[data-mid="${CSS.escape(mid)}"]`);
   if (el) puls(el);
   if (navigator.vibrate) navigator.vibrate(8);
@@ -508,6 +509,7 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
         <div class="form-group"><label for="nz-zeit">Beginn</label><input type="time" id="nz-zeit"></div>
         <div class="form-group"><label for="nz-dauer">Dauer (${einh})</label><input type="number" id="nz-dauer" min="0" step="any" inputmode="decimal" value="${+((m.dauer || 0) / fak).toFixed(2)}"></div>
       </div></div>`}
+    ${m.notizen ? `<div class="form-group"><label for="nz-notiz">Notiz <span class="leise-inline">· wenn du magst</span></label><input type="text" id="nz-notiz" maxlength="60" placeholder="z. B. ein Name, ein Ort" autocomplete="off"></div>` : ''}
     <div class="btn-reihe"><button class="btn-primary" id="nz-ok" type="button">${tagesm ? 'Diesen Tag eintragen' : 'Nachtragen'}</button></div>
     <button class="btn-leise hidden" id="nz-abbruch" type="button">Korrektur abbrechen · neu nachtragen</button>
     <div class="label" id="nz-titel" style="margin-top:1.1rem">Heute bisher</div>
@@ -515,6 +517,8 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
     <button class="btn-leise" id="nz-zurueck" type="button">Letzten Tipp zurücknehmen</button>
     <button class="btn-leise" id="nz-moment" type="button">✎ Moment bearbeiten</button>`);
   let chip = 'fertig';
+  const notizWert = () => ($('#nz-notiz')?.value || '').trim() || undefined;
+  const notizSetzen = v => { if ($('#nz-notiz')) $('#nz-notiz').value = v || ''; };
   const knopf = () => { if (!tagesm) $('#nz-ok').textContent = `${bearbeite != null ? 'Änderung speichern' : 'Nachtragen'} · ab ${$('#nz-zeit').value}`; };
   const chipsZeigen = () => document.querySelectorAll('#nz-chips [data-vor]').forEach(x => x.classList.toggle('an', x.dataset.vor === String(chip)));
   const beginnSetzen = (blitz = false) => {
@@ -533,6 +537,7 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
   };
   const formZuruecksetzen = () => {
     bearbeite = null; $('#nz-ok').textContent = tagesm ? 'Diesen Tag eintragen' : 'Nachtragen'; modusZeigen();
+    notizSetzen(tagesm ? eintraege()[0]?.notiz : '');
     if (!tagesm) { $('#nz-dauer').value = +((m.dauer || 0) / fak).toFixed(2); chip = 'fertig'; beginnSetzen(); }
   };
   const liste = () => {
@@ -541,7 +546,7 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
     $('#nz-liste').innerHTML = r.length ? r.map((t, n) => {
       const von = new Date(t.ts - (t.min || 0) * 60000), bis = new Date(t.ts);
       const zeit = tagesm ? 'ganzer Tag' : `${t.min ? hhmm(von) + '–' : ''}${hhmm(bis)}${t.min ? ' · ' + fmtDauer(t.min) : ''}`;
-      return `<div class="eintrag${bearbeite === n ? ' an' : ''}"><button type="button" class="eintrag-zeit" data-aendern="${n}"${tagesm ? ' disabled' : ''}>${zeit}</button>
+      return `<div class="eintrag${bearbeite === n ? ' an' : ''}"><button type="button" class="eintrag-zeit" data-aendern="${n}"${tagesm ? ' disabled' : ''}>${zeit}${t.notiz ? `<span class="eintrag-notiz">${esc(t.notiz)}</span>` : ''}</button>
         ${tagesm ? '' : `<button type="button" class="eintrag-korr" data-aendern="${n}" aria-label="Eintrag ${zeit} korrigieren">${bearbeite === n ? 'wird geändert' : 'Korrigieren'}</button>`}
         <button type="button" class="eintrag-weg" data-weg="${n}" aria-label="Eintrag ${zeit} entfernen">✕</button></div>`;
     }).join('') : '<p class="form-hinweis">Noch nichts.</p>';
@@ -549,7 +554,7 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
     document.querySelectorAll('#nz-liste [data-aendern]').forEach(b => b.onclick = () => {
       const t = rundenListe()[+b.dataset.aendern]; if (!t) return;
       bearbeite = +b.dataset.aendern; chip = null; chipsZeigen();
-      $('#nz-zeit').value = hhmm(new Date(t.ts - (t.min || 0) * 60000)); $('#nz-dauer').value = +((t.min || 0) / fak).toFixed(2);
+      $('#nz-zeit').value = hhmm(new Date(t.ts - (t.min || 0) * 60000)); $('#nz-dauer').value = +((t.min || 0) / fak).toFixed(2); notizSetzen(t.notiz);
       knopf(); liste(); modusZeigen();
       const z = $('#nz-zeit'); z.scrollIntoView({ block: 'center', behavior: 'smooth' });
       z.classList.remove('blitz'); void z.offsetWidth; z.classList.add('blitz');
@@ -574,7 +579,11 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
   $('#nz-ok').onclick = () => {
     let ts, min;
     if (tagesm) {
-      if (eintraege().length) { toast(`${m.name} ist an diesem Tag schon eingetragen`); return; }
+      const da = eintraege();
+      if (da.length) {
+        if ($('#nz-notiz') && notizWert() !== da[0].notiz) { da[0].notiz = notizWert(); speichern(); renderAlles(); sheetZu(); toast(`${m.name}: Notiz gespeichert`); return; }
+        toast(`${m.name} ist an diesem Tag schon eingetragen`); return;
+      }
       const d = tagBeginn(); d.setHours(12); ts = d.getTime(); min = m.dauer || 1440;
     } else {
       min = dauerMin();
@@ -585,13 +594,13 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
     }
     if (bearbeite != null) {
       const r = rundenListe()[bearbeite]; if (!r) return;
-      const alt = S.taps.filter(t => r.ids.includes(t.id)), neu = { id: uid(), mid, ts, min };
+      const alt = S.taps.filter(t => r.ids.includes(t.id)), neu = { id: uid(), mid, ts, min, notiz: notizWert() };
       S.taps = S.taps.filter(t => !r.ids.includes(t.id)); S.taps.push(neu);   // die Runde wird ein Eintrag
       speichern(); renderAlles(); sheetZu();
       toast(`${m.name}: geändert`, () => { S.taps = S.taps.filter(t => t.id !== neu.id); S.taps.push(...alt); speichern(); renderAlles(); toast('Wiederhergestellt'); });
       return;
     }
-    const neu = { id: uid(), mid, ts, min };
+    const neu = { id: uid(), mid, ts, min, notiz: notizWert() };
     S.taps.push(neu); speichern(); renderAlles(); sheetZu();
     toast(`${m.name} nachgetragen${tagesm ? '' : ' · ab ' + hhmm(new Date(ts - min * 60000))}`, () => { S.taps = S.taps.filter(t => t.id !== neu.id); speichern(); renderAlles(); toast('Zurückgenommen'); });
   };
@@ -599,10 +608,12 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
   $('#nz-zurueck').onclick = () => { const e = eintraege(); if (e.length) entfernen([e[e.length - 1].id]); };
   $('#nz-moment').onclick = () => momentSheet(mid);
   beginnSetzen(); liste();
+  if (tagesm) notizSetzen(eintraege()[0]?.notiz);
   if (opt.rundeId) {
     const n = rundenListe().findIndex(r => r.ids.includes(opt.rundeId));
     if (n >= 0) document.querySelector(`#nz-liste .eintrag-korr[data-aendern="${n}"]`)?.click();
   }
+  if (opt.notiz && $('#nz-notiz')) { $('#nz-ok').textContent = 'Notiz speichern'; setTimeout(() => $('#nz-notiz').focus(), 250); }
 }
 
 // Tippen und langer Druck
@@ -792,7 +803,7 @@ function renderWoche() {
         <span class="gruppe-wert">${e.min ? fmtDauer(e.min) : ''}</span><span class="auf" aria-hidden="true">›</span></summary>
         <div class="wgruppe-momente">${liste.map(m => zeile(m, g)).join('')}</div></details>`;
     }).join('');
-    teile.push(`<div class="card"><div class="card-header"><h2>Momente<span class="h2-sub">${runden(taps).length} Momente${gesamtMin ? ` · ${fmtDauer(gesamtMin)}` : ''}</span></h2><button class="btn-klein rechts btn-alle" type="button" aria-expanded="false" aria-label="Alle Zeilen öffnen"><span class="dreieck" aria-hidden="true">▸</span> Alle</button></div><div class="gruppen">${gz}</div>
+    teile.push(`<div class="card"><div class="card-header"><h2>Momente<span class="h2-sub">${runden(taps).length === 1 ? '1 Moment' : runden(taps).length + ' Momente'}${gesamtMin ? ` · ${fmtDauer(gesamtMin)}` : ''}</span></h2><button class="btn-klein rechts btn-alle" type="button" aria-expanded="false" aria-label="Alle Zeilen öffnen"><span class="dreieck" aria-hidden="true">▸</span> Alle</button></div><div class="gruppen">${gz}</div>
       <div class="band-legende"><span class="akt">aktiv</span><span class="reg">regenerativ</span></div></div>`);
   }
 
@@ -836,8 +847,13 @@ function renderWoche() {
   const ergZeilen = Object.entries(notiz.angebote || {}).filter(([mid, x]) => x && (x.an || x.mir) && moment(mid)).map(([mid, x]) =>
     `<div class="erg-zeile">${herzHTML(['angekommen', 'getragen'].includes(x.an))}<span class="erg-name">${esc(moment(mid).name)}</span>${GRUPPEN[moment(mid).gruppe] ? `<span class="erg-gruppe">· ${esc(GRUPPEN[moment(mid).gruppe])}</span>` : ''}
       ${x.an ? `<div class="erg-wert">bei den anderen: ${AN_TEXT[x.an]}</div>` : ''}${x.mir ? `<div class="erg-wert">für mich: hat ${MIR_TEXT[x.mir]}</div>` : ''}</div>`).join('');
-  const ergebnis = `${ergZeilen}${notiz.satz ? `<div class="erg-frage">${notiz.frage || frage}</div><p class="abschluss-satz-fest">${esc(notiz.satz)}</p>` : ''}`;
+  // Notizen der Woche: kleine Erinnerungsfunken aus den Einträgen, ohne Zählung
+  const notizZeilen = runden(taps).filter(r => r.notiz && moment(r.mid)).sort((a, b) => a.ts - b.ts).map(r =>
+    `<div class="notiz-zeile"><span class="notiz-tag">${TAGE_KURZ[logTag(new Date(r.ts - (r.min || 0) * 30000)).getDay()]}</span><span class="notiz-text">${esc(r.notiz)}</span><span class="notiz-moment">${esc(moment(r.mid).name)}</span></div>`).join('');
+  const notizenHTML = notizZeilen ? `<div class="label">Notizen der Woche</div><div class="notiz-liste">${notizZeilen}</div>` : '';
+  const ergebnis = `${notizenHTML}${ergZeilen}${notiz.satz ? `<div class="erg-frage">${notiz.frage || frage}</div><p class="abschluss-satz-fest">${esc(notiz.satz)}</p>` : ''}`;
   const eingaben = `<div class="abschluss-inhalt">
+      ${hatNotiz ? '' : notizenHTML}
       ${angebote.length ? `<div class="label">Angebote</div><p class="angebot-intro">Dinge, die du für andere tust. Hier nur kurz, wie es sich angefühlt hat.</p>${angebote.map(m => `<div class="angebot" data-angebot="${esc(m.id)}">
         <div class="angebot-name">${herzHTML(['angekommen', 'getragen'].includes(notiz.angebote?.[m.id]?.an))} ${esc(m.name)}${GRUPPEN[m.gruppe] ? `<span class="erg-gruppe">· ${esc(GRUPPEN[m.gruppe])}</span>` : ''}</div>
         <div class="angebot-frage">Wie kam es bei den anderen an?</div>${seg(m.id, 'an', [['offen', 'weiß nicht'], ['angekommen', 'kam an'], ['getragen', 'kam gut an']])}
@@ -852,7 +868,7 @@ function renderWoche() {
     const archiv = wocheVersatz < 0;
     const titel = 'Was bleibt';
     const karte = `<div class="card abschluss-karte"><div class="card-header"><h2>${titel}</h2></div>
-      <div class="abschluss-ergebnis">${ergebnis || '<p class="leer-text">Ohne Notiz abgeschlossen.</p>'}</div>
+      <div class="abschluss-ergebnis">${ergebnis || '<p class="leer-text">Ohne Satz abgeschlossen.</p>'}</div>
       <details class="wgruppe abschluss aendern"><summary class="gruppe-zeile rueck-zeile"><span class="gruppe-name">Ändern</span><span></span><span class="auf" aria-hidden="true">›</span></summary>${eingaben}</details></div>`;
     if (hatNotiz) archiv ? teile.splice(nachTag, 0, karte) : teile.push(karte);
     else teile.push(`<div class="card"><details class="wgruppe abschluss"><summary class="gruppe-zeile rueck-zeile">
@@ -1044,7 +1060,7 @@ function tagKarte(taps, tage, opt = {}) {
     const von = new Date(p.t.ts - (p.t.min || 0) * 60000), bis = new Date(p.t.ts);
     const zeit = `${tagNamen[i]} ${pad(von.getHours())}:${pad(von.getMinutes())}${p.t.min ? `–${pad(bis.getHours())}:${pad(bis.getMinutes())}` : ''}`;
     const gew = gewichtZu(p.m, p.t.ts);
-    return { mid: p.m.id, rundeId: p.t.ids?.[0], tag: logTag(p.d).getTime(), cx: x(i) + ((p.t.ts / 60000) % 7 - 3) * 0.9, cy: y(stunde(p.d)), rx: BREITE[gew], ry: halb + 8, gew, art: p.art, licht: licht.has(p.m.id), name: p.m.name, zeit };
+    return { mid: p.m.id, rundeId: p.t.ids?.[0], tag: logTag(p.d).getTime(), cx: x(i) + ((p.t.ts / 60000) % 7 - 3) * 0.9, cy: y(stunde(p.d)), rx: BREITE[gew], ry: halb + 8, gew, art: p.art, licht: licht.has(p.m.id), name: p.m.name, zeit, notiz: p.t.notiz };
   }).sort((a, b) => (a.licht - b.licht) || (RANG[a.art] - RANG[b.art]));   // aktiv unten, erholsam oben, Scheinwerfer ganz oben
   // Länge = Dauer, Breite und Leuchten = Bedeutung. Bedeutende Momente bekommen einen feinen Hof, wie kleine Leuchttürme.
   const blass = licht.size > 0;
@@ -1214,7 +1230,7 @@ function tagKarteGesten(box, opt = {}) {
       wolken().forEach(w => { const v = ((px - w.cx) / w.rx) ** 2 + ((py - w.cy) / w.ry) ** 2; if (v < wert) { wert = v; best = w; } });
       if (!best) return;
       lang = true; aktuell = best;
-      tipp.innerHTML = `<strong>${esc(best.name)}</strong><span>${best.zeit}</span>${opt.bearbeiten ? '<em>antippen → ändern</em>' : ''}`;
+      tipp.innerHTML = `<strong>${esc(best.name)}</strong>${best.notiz ? `<i>${esc(best.notiz)}</i>` : ''}<span>${best.zeit}</span>${opt.bearbeiten ? '<em>antippen → ändern</em>' : ''}`;
       const br = box.getBoundingClientRect();
       // Mitte über der Wolke, aber immer gut 70 px über dem Finger
       const lx = r.left - br.left + (best.cx - vb.x) / vb.width * r.width;
@@ -1435,6 +1451,8 @@ function momentSheet(id, gruppeVorwahl) {
       <p class="form-hinweis">Bedeutende Momente leuchten im Verlauf breiter und heller, wie kleine Leuchttürme, auch wenn sie kurz waren. Zählt nicht in die Balance.</p></div>
     <div class="form-group"><label class="schalter-zeile" for="m-angebot"><input type="checkbox" id="m-angebot"${m.angebot ? ' checked' : ''}><span>Angebot für andere</span></label>
       <p class="form-hinweis">Zeigt ein kleines Herz. Beim Wochenabschluss kannst du festhalten, wie es ankam.</p></div>
+    <div class="form-group"><label class="schalter-zeile" for="m-notizen"><input type="checkbox" id="m-notizen"${m.notizen ? ' checked' : ''}><span>Notiz anbieten</span></label>
+      <p class="form-hinweis">Beim Nachtragen und nach dem Tippen eine kurze Notiz, etwa „Peters Geburtstag“. Immer freiwillig.</p></div>
     <div class="form-group"><label class="schalter-zeile" for="m-herz"><input type="checkbox" id="m-herz"${m.herz ? ' checked' : ''}><span>Sternchenmoment ✦</span></label>
       <p class="form-hinweis">Ein Moment, der dir wichtig ist, auch wenn er selten Platz hat. Zeigt einen kleinen Funken. Wird nicht gezählt und nicht erinnert.</p></div>
     <div class="form-reihe">
@@ -1482,7 +1500,7 @@ function momentSheet(id, gruppeVorwahl) {
     const vorherModus = m.modus;
     Object.assign(m, { name, icon: icon || 'kein', symbol: icon && icon !== 'kein' ? '' : m.symbol, modus, gruppe: $('#m-gruppe').value,
       dauer: Math.round((parseFloat(String($('#m-dauer').value).replace(',', '.')) || 0) * EINHEIT[einheit][1]), einheit: einheit === 'min' ? undefined : einheit, etwa: zahl($('#m-etwa').value), genugTag: zahl($('#m-genug').value),
-      angebot: $('#m-angebot').checked || undefined, herz: $('#m-herz').checked || undefined,
+      angebot: $('#m-angebot').checked || undefined, herz: $('#m-herz').checked || undefined, notizen: $('#m-notizen').checked || undefined,
       gruppe2: $('#m-gruppe2').value && $('#m-gruppe2').value !== $('#m-gruppe').value ? $('#m-gruppe2').value : undefined });
     const vorher = m.gewicht || 'normal';
     const fertig = rueckwirkend => {
@@ -1584,8 +1602,11 @@ function fensterOffen() {
 }
 
 let toastTimer = null;
-function toast(text, rueckgaengig) {
+function toast(text, rueckgaengig, notiz) {
   $('#toast-text').textContent = text;
+  const nb = $('#toast-notiz');
+  nb.classList.toggle('hidden', !notiz);
+  nb.onclick = notiz ? () => { $('#toast').classList.add('hidden'); notiz(); } : null;
   const btn = $('#toast-btn');
   btn.classList.toggle('hidden', !rueckgaengig);
   // Rückgängig: danach auch den Verlauf neu zeichnen, falls er gerade offen ist
