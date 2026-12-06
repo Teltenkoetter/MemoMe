@@ -179,6 +179,41 @@ function tagInFolge(mid, d) {
   while (tagMit(mid, x) && n < 400) { n++; x.setDate(x.getDate() - 1); }
   return n;
 }
+// Laufende Tagesmomente (Urlaub über mehrere Tage): S.laufend[mid] = { bis, zuletzt, notiz }.
+// Jeden Tag kommt der Tag von selbst dazu, aber nur bis heute – nie Einträge in der Zukunft.
+const isoTag = s => { const [y, mo, d] = s.split('-').map(Number); return new Date(y, mo - 1, d); };
+const plusTage = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const datumKurz = d => `${TAGE_KURZ[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.`;
+const tagEintragen = (mid, d, notiz) => { if (tagMit(mid, d)) return; const t = new Date(d); t.setHours(12, 0, 0, 0); S.taps.push({ id: uid(), mid, ts: t.getTime(), min: 1440, notiz }); };
+const tagAustragen = (mid, d) => { S.taps = S.taps.filter(t => !(t.mid === mid && logTag(t.ts).getTime() === d.getTime())); };
+function laufendErgaenzen() {
+  const L = S.laufend; if (!L) return;
+  const heute = logTag(); let neu = false;
+  for (const [mid, l] of Object.entries(L)) {
+    const m = moment(mid);
+    if (!m || !istTagesmoment(m)) { delete L[mid]; neu = true; continue; }
+    const bis = isoTag(l.bis), ende = bis < heute ? bis : heute;
+    for (let d = plusTage(isoTag(l.zuletzt), 1); d <= ende; d = plusTage(d, 1)) { tagEintragen(mid, d, l.notiz); neu = true; }
+    if (ende > isoTag(l.zuletzt)) l.zuletzt = tagKey(ende);
+    if (bis <= heute) delete L[mid];   // letzter Tag erreicht: läuft nicht weiter
+  }
+  if (neu) speichern();
+}
+// früher beenden: heute als letzter Tag oder heute schon nicht mehr
+function laufendBeenden(m) {
+  const l = S.laufend?.[m.id]; if (!l) return;
+  sheet(m.name, `<p class="card-text">„${esc(m.name)}“ läuft bis ${datumKurz(isoTag(l.bis))} – früher beenden?</p>
+    <div class="btn-reihe"><button class="btn-primary" id="lb-heute" type="button">Heute ist der letzte Tag</button>
+      <button class="btn-leise" id="lb-nicht" type="button">Heute schon nicht mehr</button>
+      <button class="btn-leise" id="lb-zeitraum" type="button">Zeitraum ändern …</button>
+      <button class="btn-leise" id="lb-weiter" type="button">Weiterlaufen lassen</button></div>`);
+  const vorher = [...S.taps], vorL = { ...l };
+  const zurueck = () => { S.taps = vorher; (S.laufend ||= {})[m.id] = vorL; speichern(); renderAlles(); toast('Wiederhergestellt'); };
+  $('#lb-heute').onclick = () => { delete S.laufend[m.id]; speichern(); sheetZu(); renderAlles(); toast(`${m.name}: heute ist der letzte Tag`, zurueck); };
+  $('#lb-nicht').onclick = () => { delete S.laufend[m.id]; tagAustragen(m.id, logTag()); speichern(); sheetZu(); renderAlles(); toast(`${m.name}: beendet`, zurueck); };
+  $('#lb-zeitraum').onclick = () => momentZeitSheet(m.id, 0);
+  $('#lb-weiter').onclick = () => sheetZu();
+}
 const tagesmomentAn = d => S.momente.some(m => istTagesmoment(m) && tagMit(m.id, d));
 
 function wocheStart(d) {
@@ -345,6 +380,8 @@ function renderHeute() {
     let wert = '', zusatz = '';
     if (p && istTagesmoment(m)) {
       wert = `<span class="kachel-zahl">Tag ${tagInFolge(m.id, tagD)}</span>`;
+      const l = S.laufend?.[m.id];
+      if (l && !heuteVersatz) { const b = isoTag(l.bis); zusatz = `<span class="kachel-genug">bis ${b - tagD < 6.5 * 86400000 ? TAGE_KURZ[b.getDay()] : datumKurz(b)}</span>`; }
     } else if (p) {
       wert = m.dauer > 0
         ? `<span class="kachel-zahl">${fmtDauer(p.min)}</span><span class="kachel-dauer">${p.n}×</span>`
@@ -380,12 +417,26 @@ function zaehlen(mid) {
   if (heuteVersatz) return momentZeitSheet(mid, -heuteVersatz);   // gestern: nachtragen statt „jetzt“ zählen
   // Tagesmoment (z. B. Urlaub): Tippen schaltet den Tag an und wieder aus
   if (istTagesmoment(m)) {
+    if (S.laufend?.[mid]) return laufendBeenden(m);
     const heute = new Set(tapsHeute().filter(t => t.mid === mid).map(t => t.id));
     if (heute.size) {
       const vorher = [...S.taps];
       S.taps = S.taps.filter(t => !heute.has(t.id));
       speichern(); renderHeute();
       toast(`${m.name}: heute aus`, () => { S.taps = vorher; speichern(); renderHeute(); toast('Wiederhergestellt'); });
+      return;
+    }
+    // mehrere Tage (Dauer in den Einstellungen): starten und von selbst weiterlaufen lassen
+    const n = Math.max(1, Math.round((m.dauer || 1440) / 1440));
+    if (n > 1) {
+      const heuteD = logTag(), bis = plusTage(heuteD, n - 1);
+      (S.laufend ||= {})[mid] = { bis: tagKey(bis), zuletzt: tagKey(heuteD) };
+      tagEintragen(mid, heuteD);
+      speichern(); renderHeute();
+      toast(`${m.name} bis ${datumKurz(bis)}`, () => { delete S.laufend[mid]; tagAustragen(mid, heuteD); speichern(); renderHeute(); toast('Zurückgenommen'); },
+        () => momentZeitSheet(mid, 0), 'ändern');
+      const el = document.querySelector(`.kachel[data-mid="${CSS.escape(mid)}"]`);
+      if (el) puls(el);
       return;
     }
   }
@@ -509,14 +560,31 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
         <div class="form-group"><label for="nz-zeit">Beginn</label><input type="time" id="nz-zeit"></div>
         <div class="form-group"><label for="nz-dauer">Dauer (${einh})</label><input type="number" id="nz-dauer" min="0" step="any" inputmode="decimal" value="${+((m.dauer || 0) / fak).toFixed(2)}"></div>
       </div></div>`}
+    ${tagesm ? `<div class="form-group"><label for="nz-bis">bis einschließlich</label><input type="date" id="nz-bis"><p class="form-hinweis" id="nz-bis-text"></p></div>` : ''}
     ${m.notizen ? `<div class="form-group"><label for="nz-notiz">Notiz <span class="leise-inline">· wenn du magst</span></label><input type="text" id="nz-notiz" maxlength="60" placeholder="z. B. ein Name, ein Ort" autocomplete="off"></div>` : ''}
-    <div class="btn-reihe"><button class="btn-primary" id="nz-ok" type="button">${tagesm ? 'Diesen Tag eintragen' : 'Nachtragen'}</button></div>
+    <div class="btn-reihe"><button class="btn-primary" id="nz-ok" type="button">${tagesm ? 'Eintragen' : 'Nachtragen'}</button></div>
     <button class="btn-leise hidden" id="nz-abbruch" type="button">Korrektur abbrechen · neu nachtragen</button>
     <div class="label" id="nz-titel" style="margin-top:1.1rem">Heute bisher</div>
     <div class="eintrag-liste" id="nz-liste"></div>
     <button class="btn-leise" id="nz-zurueck" type="button">Letzten Tipp zurücknehmen</button>
     <button class="btn-leise" id="nz-moment" type="button">✎ Moment bearbeiten</button>`);
   let chip = 'fertig';
+  // Tagesmoment: Zeitraum „bis“ – laufend, schon eingetragen (lückenlos weiter) oder die übliche Dauer
+  const isoWert = d => tagKey(d);
+  const bisSetzen = () => {
+    if (!tagesm) return;
+    const von = tagBeginn(), l = S.laufend?.[mid];
+    let bis;
+    if (l && isoTag(l.zuletzt) >= von && tagMit(mid, von)) bis = isoTag(l.bis);
+    else if (tagMit(mid, von)) { bis = new Date(von); while (tagMit(mid, plusTage(bis, 1)) && plusTage(bis, 1) <= logTag()) bis = plusTage(bis, 1); }
+    else bis = plusTage(von, Math.max(1, Math.round((m.dauer || 1440) / 1440)) - 1);
+    $('#nz-bis').min = isoWert(von); $('#nz-bis').value = isoWert(bis); bisText();
+  };
+  const bisText = () => {
+    const v = $('#nz-bis')?.value; if (!v) return;
+    const von = tagBeginn(), b = isoTag(v), n = Math.round((b - von) / 86400000) + 1;
+    $('#nz-bis-text').textContent = n <= 1 ? 'nur dieser Tag' : `${datumKurz(von)} – ${datumKurz(b)} · ${n} Tage${b > logTag() ? ' · läuft bis dahin von selbst weiter' : ''}`;
+  };
   const notizWert = () => ($('#nz-notiz')?.value || '').trim() || undefined;
   const notizSetzen = v => { if ($('#nz-notiz')) $('#nz-notiz').value = v || ''; };
   const knopf = () => { if (!tagesm) $('#nz-ok').textContent = `${bearbeite != null ? 'Änderung speichern' : 'Nachtragen'} · ab ${$('#nz-zeit').value}`; };
@@ -536,8 +604,9 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
     $('#nz-abbruch').classList.toggle('hidden', !r);
   };
   const formZuruecksetzen = () => {
-    bearbeite = null; $('#nz-ok').textContent = tagesm ? 'Diesen Tag eintragen' : 'Nachtragen'; modusZeigen();
+    bearbeite = null; $('#nz-ok').textContent = tagesm ? 'Eintragen' : 'Nachtragen'; modusZeigen();
     notizSetzen(tagesm ? eintraege()[0]?.notiz : '');
+    if (tagesm) bisSetzen();
     if (!tagesm) { $('#nz-dauer').value = +((m.dauer || 0) / fak).toFixed(2); chip = 'fertig'; beginnSetzen(); }
   };
   const liste = () => {
@@ -579,12 +648,19 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
   $('#nz-ok').onclick = () => {
     let ts, min;
     if (tagesm) {
-      const da = eintraege();
-      if (da.length) {
-        if ($('#nz-notiz') && notizWert() !== da[0].notiz) { da[0].notiz = notizWert(); speichern(); renderAlles(); sheetZu(); toast(`${m.name}: Notiz gespeichert`); return; }
-        toast(`${m.name} ist an diesem Tag schon eingetragen`); return;
-      }
-      const d = tagBeginn(); d.setHours(12); ts = d.getTime(); min = m.dauer || 1440;
+      // Zeitraum eintragen, verlängern oder verkürzen; was nach heute liegt, läuft von selbst weiter
+      const von = tagBeginn(), heute = logTag();
+      let bis = $('#nz-bis').value ? isoTag($('#nz-bis').value) : von; if (bis < von) bis = von;
+      const ende = bis < heute ? bis : heute, vorher = [...S.taps], vorL = JSON.parse(JSON.stringify(S.laufend || {}));
+      // verkürzen nur, wenn dieser Tag schon zu einem eingetragenen Zeitraum gehört (sonst wäre es ein neuer davor)
+      if (tagMit(mid, von)) for (let d = plusTage(bis, 1); d <= heute && tagMit(mid, d); d = plusTage(d, 1)) tagAustragen(mid, d);
+      for (let d = new Date(von); d <= ende; d = plusTage(d, 1)) tagEintragen(mid, d, notizWert());
+      if ($('#nz-notiz')) S.taps.forEach(t => { const lt = logTag(t.ts); if (t.mid === mid && lt >= von && lt <= ende) t.notiz = notizWert(); });
+      S.laufend ||= {};
+      if (bis > heute) S.laufend[mid] = { bis: tagKey(bis), zuletzt: tagKey(heute), notiz: notizWert() }; else delete S.laufend[mid];
+      speichern(); renderAlles(); sheetZu();
+      toast(`${m.name}: ${bis > von ? `${datumKurz(von)} – ${datumKurz(bis)}` : datumKurz(von)}`, () => { S.taps = vorher; S.laufend = vorL; speichern(); renderAlles(); toast('Wiederhergestellt'); });
+      return;
     } else {
       min = dauerMin();
       const [h, mi] = ($('#nz-zeit').value || hhmm(new Date())).split(':').map(Number);
@@ -608,7 +684,7 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
   $('#nz-zurueck').onclick = () => { const e = eintraege(); if (e.length) entfernen([e[e.length - 1].id]); };
   $('#nz-moment').onclick = () => momentSheet(mid);
   beginnSetzen(); liste();
-  if (tagesm) notizSetzen(eintraege()[0]?.notiz);
+  if (tagesm) { notizSetzen(eintraege()[0]?.notiz); bisSetzen(); $('#nz-bis').addEventListener('input', bisText); }
   if (opt.rundeId) {
     const n = rundenListe().findIndex(r => r.ids.includes(opt.rundeId));
     if (n >= 0) document.querySelector(`#nz-liste .eintrag-korr[data-aendern="${n}"]`)?.click();
@@ -848,7 +924,10 @@ function renderWoche() {
     `<div class="erg-zeile">${herzHTML(['angekommen', 'getragen'].includes(x.an))}<span class="erg-name">${esc(moment(mid).name)}</span>${GRUPPEN[moment(mid).gruppe] ? `<span class="erg-gruppe">· ${esc(GRUPPEN[moment(mid).gruppe])}</span>` : ''}
       ${x.an ? `<div class="erg-wert">bei den anderen: ${AN_TEXT[x.an]}</div>` : ''}${x.mir ? `<div class="erg-wert">für mich: hat ${MIR_TEXT[x.mir]}</div>` : ''}</div>`).join('');
   // Notizen der Woche: kleine Erinnerungsfunken aus den Einträgen, ohne Zählung
-  const notizZeilen = runden(taps).filter(r => r.notiz && moment(r.mid)).sort((a, b) => a.ts - b.ts).map(r =>
+  // Tagesmomente (Urlaub) Tag für Tag, sonst Runden; jede Notiz eines Moments nur einmal
+  const notizQuelle = [...runden(taps.filter(t => !istTagesmoment(moment(t.mid)))), ...taps.filter(t => istTagesmoment(moment(t.mid))).map(t => ({ ...t, min: 0 }))];
+  const notizZeilen = notizQuelle.filter(r => r.notiz && moment(r.mid)).sort((a, b) => a.ts - b.ts)
+    .filter((r, i, a) => !a.slice(0, i).some(o => o.mid === r.mid && o.notiz === r.notiz)).map(r =>
     `<div class="notiz-zeile"><span class="notiz-tag">${TAGE_KURZ[logTag(new Date(r.ts - (r.min || 0) * 30000)).getDay()]}</span><span class="notiz-text">${esc(r.notiz)}</span><span class="notiz-moment">${esc(moment(r.mid).name)}</span></div>`).join('');
   const notizenHTML = notizZeilen ? `<div class="label">Notizen der Woche</div><div class="notiz-liste">${notizZeilen}</div>` : '';
   const ergebnis = `${notizenHTML}${ergZeilen}${notiz.satz ? `<div class="erg-frage">${notiz.frage || frage}</div><p class="abschluss-satz-fest">${esc(notiz.satz)}</p>` : ''}`;
@@ -1612,9 +1691,10 @@ function fensterOffen() {
 }
 
 let toastTimer = null;
-function toast(text, rueckgaengig, notiz) {
+function toast(text, rueckgaengig, notiz, notizText = '+ Notiz') {
   $('#toast-text').textContent = text;
   const nb = $('#toast-notiz');
+  nb.textContent = notizText;
   nb.classList.toggle('hidden', !notiz);
   nb.onclick = notiz ? () => { $('#toast').classList.add('hidden'); notiz(); } : null;
   const btn = $('#toast-btn');
@@ -1640,6 +1720,7 @@ function zeige(v) {
   window.scrollTo(0, 0);
 }
 function renderAlles() {
+  laufendErgaenzen();
   const inEinst = ansicht === 'verwaltung';
   $('#btn-einstellungen').classList.toggle('an', inEinst);
   $('#btn-einstellungen').setAttribute('aria-pressed', inEinst);
@@ -1822,6 +1903,7 @@ function zeigeUpdateHinweis() {
   if (gespeichert && gespeichert.version === 1) { S = zustandAus(gespeichert); speichern(); }
   if (!S.seit) { S.seit = tagKey(einstiegTag()); speichern(); }   // erste Nutzung merken: ab hier gibt es Wochen
   gruppenAktualisieren();
+  laufendErgaenzen();   // z. B. Urlaub: die Tage seit dem letzten Öffnen
   verbinden();
   zeige('heute');
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
