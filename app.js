@@ -1062,6 +1062,16 @@ function tagKarte(taps, tage, opt = {}) {
     const gew = gewichtZu(p.m, p.t.ts);
     return { mid: p.m.id, rundeId: p.t.ids?.[0], tag: logTag(p.d).getTime(), cx: x(i) + ((p.t.ts / 60000) % 7 - 3) * 0.9, cy: y(stunde(p.d)), rx: BREITE[gew], ry: halb + 8, gew, art: p.art, licht: licht.has(p.m.id), name: p.m.name, zeit, notiz: p.t.notiz };
   }).sort((a, b) => (a.licht - b.licht) || (RANG[a.art] - RANG[b.art]));   // aktiv unten, erholsam oben, Scheinwerfer ganz oben
+  // Tagesmomente (z. B. Urlaub): Name oben in der Spalte; langer Druck auf die Spalte zeigt ihn wie eine Wolke
+  const tagesTeile = [], tagesWolken = [];
+  tage.forEach((d, i) => S.momente.filter(istTagesmoment).forEach((m, j) => {
+    const t = S.taps.find(t => t.mid === m.id && logTag(new Date(t.ts)).getTime() === logTag(new Date(d.getTime() + WECHSEL_H() * 3600000)).getTime());
+    if (!t) return;
+    const n = tagesTeile.filter(x => x.i === i).length, kurz = m.name.length > 7 ? m.name.slice(0, 6) + '…' : m.name;
+    tagesTeile.push({ i, svg: `<text x="${x(i).toFixed(1)}" y="${(T + 9 + n * 12).toFixed(1)}" text-anchor="middle" class="tag-tages ${ART[modusZu(m, t.ts)] || 'reg'}">${esc(kurz)}</text>` });
+    tagesWolken.push({ mid: m.id, tages: true, tag: logTag(new Date(t.ts)).getTime(), cx: x(i), cy: (T + H - B) / 2, rx: spalte * 0.4, ry: (H - T - B) / 2, gew: 'normal', art: ART[m.modus] || 'reg', licht: false,
+      name: m.name, zeit: `${tagNamen[i]} · ganzer Tag${tagInFolge(m.id, d) > 1 ? ` · Tag ${tagInFolge(m.id, d)}` : ''}`, notiz: t.notiz });
+  }));
   // Länge = Dauer, Breite und Leuchten = Bedeutung. Bedeutende Momente bekommen einen feinen Hof, wie kleine Leuchttürme.
   const blass = licht.size > 0;
   const wolke = g => {
@@ -1071,12 +1081,12 @@ function tagKarte(taps, tage, opt = {}) {
     return `<g${op}>${hof}${kern}${g.gew === 'stark' ? kern : ''}</g>`;
   };
   const schein = glow.map(wolke).join('');
-  tagWolken = glow;
+  tagWolken = [...tagesWolken, ...glow];
   const kerne = glow.map(g => `<circle cx="${g.cx.toFixed(1)}" cy="${g.cy.toFixed(1)}" r="${g.gew === 'stark' ? 2 : g.gew === 'mehr' ? 1.6 : 1.3}" class="tag-kern ${g.licht ? 'licht' : g.art}"${blass && !g.licht ? ' opacity="0.3"' : ''}/>`).join('');
   const verlauf = (art, rgb) => `<radialGradient id="wolke-${art}"><stop offset="0" stop-color="rgb(${rgb})" stop-opacity="${art === 'mich' || art === 'licht' ? 0.8 : 0.55}"/><stop offset="0.45" stop-color="rgb(${rgb})" stop-opacity="${art === 'mich' || art === 'licht' ? 0.38 : 0.25}"/><stop offset="1" stop-color="rgb(${rgb})" stop-opacity="0"/></radialGradient>`;
   return `<svg class="tag-svg" viewBox="0 0 ${W} ${H}" data-w="${W}" data-h="${H}" role="img" aria-label="Wann die Momente dieser Woche lagen, ${pts.length} Momente">
     <defs>${Object.entries(WOLKE_RGB).map(([a, r]) => verlauf(a, r)).join('')}${verlauf('licht', LICHT_RGB)}<filter id="schleier-weich" x="-30%" y="-10%" width="160%" height="120%"><feGaussianBlur stdDeviation="5"/></filter><filter id="arbeit-weich" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>${Object.entries(WOLKE_RGB).map(([a, r]) => `<linearGradient id="schleier-${a}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgb(${r})" stop-opacity="0"/><stop offset="0.18" stop-color="rgb(${r})" stop-opacity="1"/><stop offset="0.82" stop-color="rgb(${r})" stop-opacity="1"/><stop offset="1" stop-color="rgb(${r})" stop-opacity="0"/></linearGradient>`).join('')}</defs>
-    ${schleier}${arbeitSchleier}${achsen}${striche}${schein}${kerne}${keinFilter() && !licht.size ? `<text x="${(W / 2).toFixed(1)}" y="${(H / 2).toFixed(1)}" text-anchor="middle" class="tag-leer">Alles ausgeblendet · Alle antippen</text>` : ''}</svg>`;
+    ${schleier}${tagesTeile.map(x => x.svg).join('')}${arbeitSchleier}${achsen}${striche}${schein}${kerne}${keinFilter() && !licht.size ? `<text x="${(W / 2).toFixed(1)}" y="${(H / 2).toFixed(1)}" text-anchor="middle" class="tag-leer">Alles ausgeblendet · Alle antippen</text>` : ''}</svg>`;
 }
 
 // Hineinzoomen mit zwei Fingern: die Karte wird als Vektor neu gezeichnet (bleibt scharf),
@@ -1117,7 +1127,7 @@ function tagKarteGesten(box, opt = {}) {
     const belegt = [], teile = [];
     const B = box.clientWidth, H = box.clientHeight;
     [...wolken()].sort((a, b) => b.ry - a.ry).forEach(w => {
-      if (w.ry * k < 20) return;
+      if (w.tages || w.ry * k < 20) return;   // Tagesmomente stehen schon oben in der Spalte
       const x = w.cx * k + tx, y = w.cy * k + ty;
       const halb = w.name.length * 3.9 + 9, r = [x - halb, y - 12, x + halb, y + 12];
       if (r[0] < 2 || r[2] > B - 2 || r[1] < 2 || r[3] > H - 2) return;   // nichts Angeschnittenes

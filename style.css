@@ -804,3 +804,8 @@ html.voll-offen, html.voll-offen body { overflow: hidden; }
 .notiz-tag { color: var(--text-dim); font-size: 0.78rem; padding-top: 0.1rem; }
 .notiz-text { font-family: 'Instrument Serif', serif; font-style: italic; font-size: 1.05rem; line-height: 1.25; }
 .notiz-moment { grid-column: 2; font-size: 0.72rem; color: var(--hint); }
+
+/* v63: Tagesmomente in „Über den Tag“ mit Namen */
+.tag-tages { font-size: 9.5px; font-family: 'Inter', sans-serif; font-weight: 600; letter-spacing: 0.02em; fill: rgba(var(--reg-rgb), 0.85); }
+.tag-tages.akt { fill: rgba(var(--akt-rgb), 0.9); }
+.tag-tages.mich { fill: rgb(134, 189, 181); }
