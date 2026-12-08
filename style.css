@@ -809,3 +809,10 @@ html.voll-offen, html.voll-offen body { overflow: hidden; }
 .tag-tages { font-size: 9.5px; font-family: 'Inter', sans-serif; font-weight: 600; letter-spacing: 0.02em; fill: rgba(var(--reg-rgb), 0.85); }
 .tag-tages.akt { fill: rgba(var(--akt-rgb), 0.9); }
 .tag-tages.mich { fill: rgb(134, 189, 181); }
+
+/* v65: Vollbild im Archiv in normalen Farben; Notizen beim Zoomen */
+body.archiv #tag-voll { --bg: #070708; --bg-grad: radial-gradient(ellipse at 50% 0%, #14141a 0%, #08080a 60%); }
+.tag-namen span i { display: block; font-style: italic; font-weight: 400; font-size: 0.72rem; color: var(--text-dim); text-align: center; }
+.tag-namen span.nur-notiz { padding: 0.12rem 0.45rem; }
+.tag-namen span.nur-notiz i { color: var(--text); }
+.notiz-zeichen { font-weight: 400; font-size: 0.7rem; color: var(--text-dim); }

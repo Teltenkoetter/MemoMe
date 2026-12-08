@@ -974,7 +974,7 @@ function renderWoche() {
     wocheVersatz = Math.round((+b.dataset.woche - wocheStart(new Date()).getTime()) / (7 * 86400000));
     renderWoche(); window.scrollTo({ top: 0, behavior: 'smooth' });
   });
-  const vollAuf = () => tagVollbild(taps, tage, $('#woche-kw').textContent + ' · ' + $('#woche-spanne').textContent);
+  const vollAuf = () => tagVollbild(taps, tage, $('#woche-kw').textContent + ' · ' + $('#woche-spanne').textContent + (wocheVersatz < 0 ? ' · Archiv' : ''));
   if ($('#tag-karte')) { $('#tag-karte')._wolken = tagWolken; tagKarteGesten($('#tag-karte'), { antippen: vollAuf, bearbeiten: wolkeBearbeiten }); }
   if ($('#tag-voll-auf')) $('#tag-voll-auf').onclick = vollAuf;
   document.querySelectorAll('#woche-inhalt [data-arbeit]').forEach(b => b.onclick = () => {
@@ -1205,14 +1205,28 @@ function tagKarteGesten(box, opt = {}) {
     const sichtbar = voll ? 1 : Math.min(1, (z - 1.35) / 0.4);
     const belegt = [], teile = [];
     const B = box.clientWidth, H = box.clientHeight;
+    const kurz = n => n.length > 24 ? n.slice(0, 23) + '…' : n;
+    const frei = r => !(r[0] < 2 || r[2] > B - 2 || r[1] < 2 || r[3] > H - 2) && !belegt.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
+    // Tagesmomente: der Name steht oben in der Spalte, die Notiz kommt als kleines Schild darunter
+    wolken().filter(w => w.tages && w.notiz).forEach(w => {
+      const x = w.cx * k + tx, y = (w.cy - w.ry + 26) * k + ty, n = kurz(w.notiz), halb = n.length * 3.4 + 8, r = [x - halb, y - 10, x + halb, y + 10];
+      if (!frei(r)) return;
+      belegt.push(r);
+      teile.push(`<span class="nur-notiz" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;opacity:${sichtbar.toFixed(2)}"><i>${esc(n)}</i></span>`);
+    });
     [...wolken()].sort((a, b) => b.ry - a.ry).forEach(w => {
       if (w.tages || w.ry * k < 20) return;   // Tagesmomente stehen schon oben in der Spalte
       const x = w.cx * k + tx, y = w.cy * k + ty;
-      const halb = w.name.length * 3.9 + 9, r = [x - halb, y - 12, x + halb, y + 12];
-      if (r[0] < 2 || r[2] > B - 2 || r[1] < 2 || r[3] > H - 2) return;   // nichts Angeschnittenes
-      if (belegt.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])) return;
-      belegt.push(r);
-      teile.push(`<span style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;opacity:${sichtbar.toFixed(2)}">${esc(w.name)}</span>`);
+      // mit Notiz: zweite Zeile kursiv; passt das nicht, nur der Name mit einem kleinen ✎
+      const versuche = w.notiz ? [[Math.max(w.name.length * 3.9, kurz(w.notiz).length * 3.6) + 9, 20, `${esc(w.name)}<i>${esc(kurz(w.notiz))}</i>`], [w.name.length * 3.9 + 20, 12, `${esc(w.name)} <b class="notiz-zeichen">✎</b>`]]
+        : [[w.name.length * 3.9 + 9, 12, esc(w.name)]];
+      for (const [halb, hoch, inhalt] of versuche) {
+        const r = [x - halb, y - hoch, x + halb, y + hoch];
+        if (!frei(r)) continue;
+        belegt.push(r);
+        teile.push(`<span style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;opacity:${sichtbar.toFixed(2)}">${inhalt}</span>`);
+        break;
+      }
     });
     ebene.innerHTML = teile.join('');
   };
