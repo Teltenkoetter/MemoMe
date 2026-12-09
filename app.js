@@ -988,7 +988,11 @@ function renderWoche() {
     if (f === 'herz') {
       herzLichtUmschalten();
       document.querySelectorAll('#woche-inhalt [data-licht]').forEach(x => { const an = licht.has(x.dataset.licht); x.classList.toggle('licht', an); x.setAttribute('aria-pressed', an); });
-    } else filterSetzen(f);
+    } else {
+      const arbeitVorher = heatFilter.arbeit;
+      filterSetzen(f);
+      if (heatFilter.arbeit !== arbeitVorher) { renderWoche(); renderHeute(); return; }   // Arbeit wirkt auch auf die Balance
+    }
     document.querySelectorAll('#woche-inhalt [data-filter]').forEach(b => {
       const an = b.dataset.filter === 'alle' ? alleAn() : b.dataset.filter === 'herz' ? herzImLicht() : heatFilter[b.dataset.filter];
       b.classList.toggle('an', an); b.setAttribute('aria-pressed', an);
@@ -1047,6 +1051,10 @@ function renderWoche() {
 // ── Über den Tag ──
 const HEAT_START = { erholsam: true, fuermich: true, aktiv: true, arbeit: true };   // alles sichtbar; ausblenden per Tipp
 const heatFilter = { ...HEAT_START };
+// „Arbeit“ ist ein Schalter für den ganzen Verlauf: derselbe wie „mit Arbeit · ohne Arbeit“ in der Balance (gespeichert)
+Object.defineProperty(heatFilter, 'arbeit', { enumerable: true,
+  get: () => arbeitMitzaehlen(),
+  set: v => { S.einstellungen.arbeitInBalance = !!v; speichern(); } });
 const FILTER_ARTEN = [['erholsam', 'erholsam', 'reg'], ['fuermich', 'für mich', 'mich'], ['aktiv', 'aktiv', 'akt'], ['arbeit', 'Arbeit', 'arb']];
 const alleAn = () => FILTER_ARTEN.every(([k]) => heatFilter[k]);
 const keinFilter = () => !FILTER_ARTEN.some(([k]) => heatFilter[k]);
