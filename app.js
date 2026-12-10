@@ -866,20 +866,48 @@ function renderWoche() {
     // Gruppen in der eingestellten Reihenfolge, geschlossen; darin die Momente in ihrer Reihenfolge
     // alle Momente, auch die, die diese Woche nicht vorkamen (leise, ohne Wertung)
     const inGruppe = (m, g) => g ? m.gruppe === g || m.gruppe2 === g : !GRUPPEN[m.gruppe];
+    // Mischung der Woche: Verhältnis der Gruppen untereinander. Gewicht = Zeit gedämpft (Wurzel) × Bedeutung;
+    // Tagesmomente und Arbeit zählen nicht, „Auch in“ je zur Hälfte. Keine Zahlen, nur Band und Worte.
+    const gOrdnung = [...Object.keys(GRUPPEN), ''];
+    const gFarbe = g => GRUPPEN_FARBEN[Math.max(0, gOrdnung.indexOf(g)) % GRUPPEN_FARBEN.length];
+    const mw = {};
+    for (const r of runden(taps)) {
+      const m = moment(r.mid); if (!m || istTagesmoment(m)) continue;
+      const w = Math.sqrt(Math.max(r.min || 0, 10)) * (BED_FAKTOR[gewichtZu(m, r.ts)] || 1);
+      const g1 = GRUPPEN[m.gruppe] ? m.gruppe : '', g2 = m.gruppe2 && GRUPPEN[m.gruppe2] && m.gruppe2 !== g1 ? m.gruppe2 : null;
+      if (g2 != null) { mw[g1] = (mw[g1] || 0) + w / 2; mw[g2] = (mw[g2] || 0) + w / 2; } else mw[g1] = (mw[g1] || 0) + w;
+    }
+    const mTeile = gOrdnung.filter(g => mw[g] > 0).map(g => ({ g, w: mw[g], name: g ? GRUPPEN[g] : 'Ohne Gruppe', farbe: gFarbe(g) }));
+    const mSumme = mTeile.reduce((n, t) => n + t.w, 0);
+    let mischung = '';
+    if (mTeile.length) {
+      // weiche Übergänge: jede Gruppe füllt ihren Abschnitt, an den Grenzen fließen die Farben ineinander
+      let pos = 0; const stops = [];
+      mTeile.forEach((t, i) => {
+        const a = pos, b = pos + t.w / mSumme * 100, rand = Math.min(3, (b - a) / 4);
+        stops.push(`rgb(${t.farbe}) ${(i ? a + rand : a).toFixed(1)}%`, `rgb(${t.farbe}) ${(i < mTeile.length - 1 ? b - rand : b).toFixed(1)}%`);
+        t.von = a; t.bis = b; pos = b;
+      });
+      const wort = t => { const a = t.w / mSumme; return mTeile.length === 1 ? esc(t.name) : a >= 0.4 ? `viel ${esc(t.name)}` : a >= 0.15 ? `auch ${esc(t.name)}` : `${esc(t.name)} am Rand`; };
+      const worte = [...mTeile].sort((a, b) => b.w - a.w).map(t => `<span class="mischung-wort"><span class="mischung-punkt" style="background:rgb(${t.farbe})"></span>${wort(t)}</span>`).join('');
+      mischung = `<div class="mischung"><div class="label">Mischung der Woche</div>
+        <div class="mischung-band" style="background:linear-gradient(90deg, ${stops.join(', ')})">${mTeile.map(t => `<button type="button" class="mischung-teil" style="left:${t.von.toFixed(1)}%;width:${(t.bis - t.von).toFixed(1)}%" data-mgruppe="${esc(t.g)}" aria-label="${esc(t.name)} öffnen"></button>`).join('')}</div>
+        <div class="mischung-worte">${worte}</div></div>`;
+    }
     const gz = [...Object.keys(GRUPPEN), ''].filter(g => pg[g] || S.momente.some(m => inGruppe(m, g))).map(g => {
       const e = pg[g] || { akt: 0, reg: 0, min: 0 }, breite = e.akt + e.reg ? Math.max(6, (e.akt + e.reg) / maxG * 100) : 0;
       const alle = S.momente.filter(m => inGruppe(m, g));
       const liste = [...alle.filter(m => pm[m.id]), ...alle.filter(m => !pm[m.id])];   // Vorgekommene zuerst, die übrigen darunter
       const da = alle.filter(m => pm[m.id]).length, nicht = alle.length - da;
       const anzahl = da ? `${da === 1 ? '1 Moment' : da + ' Momente'}${nicht ? ` · ${nicht} nicht dabei` : ''}` : 'nicht dabei';
-      return `<details class="wgruppe${da ? '' : ' still'}"><summary class="gruppe-zeile">
-        <span class="gruppe-name">${esc(g ? GRUPPEN[g] : 'Ohne Gruppe')}<span class="gruppe-anzahl">${anzahl}</span></span>
+      return `<details class="wgruppe${da ? '' : ' still'}" data-gruppe="${esc(g)}"><summary class="gruppe-zeile">
+        <span class="gruppe-name"><span class="gruppe-titel">${mw[g] > 0 ? `<span class="mischung-punkt" style="background:rgb(${gFarbe(g)})"></span>` : ''}${esc(g ? GRUPPEN[g] : 'Ohne Gruppe')}</span><span class="gruppe-anzahl">${anzahl}</span></span>
         <span class="gruppe-spur"><span class="gruppe-fuell" style="width:${breite}%" role="img" aria-label="${e.akt > e.reg ? 'eher aktiv' : e.reg > e.akt ? 'eher regenerativ' : 'ausgeglichen'}">
           <span class="teil-akt" style="flex-grow:${e.akt}"></span><span class="teil-reg" style="flex-grow:${e.reg}"></span></span></span>
         <span class="gruppe-wert">${e.min ? fmtDauer(e.min) : ''}</span><span class="auf" aria-hidden="true">›</span></summary>
         <div class="wgruppe-momente">${liste.map(m => zeile(m, g)).join('')}</div></details>`;
     }).join('');
-    teile.push(`<div class="card"><div class="card-header"><h2>Momente<span class="h2-sub">${runden(taps).length === 1 ? '1 Moment' : runden(taps).length + ' Momente'}${gesamtMin ? ` · ${fmtDauer(gesamtMin)}` : ''}</span></h2><button class="btn-klein rechts btn-alle" type="button" aria-expanded="false" aria-label="Alle Zeilen öffnen"><span class="dreieck" aria-hidden="true">▸</span> Alle</button></div><div class="gruppen">${gz}</div>
+    teile.push(`<div class="card"><div class="card-header"><h2>Momente<span class="h2-sub">${runden(taps).length === 1 ? '1 Moment' : runden(taps).length + ' Momente'}${gesamtMin ? ` · ${fmtDauer(gesamtMin)}` : ''}</span></h2><button class="btn-klein rechts btn-alle" type="button" aria-expanded="false" aria-label="Alle Zeilen öffnen"><span class="dreieck" aria-hidden="true">▸</span> Alle</button></div>${mischung}<div class="gruppen">${gz}</div>
       <div class="band-legende"><span class="akt">aktiv</span><span class="reg">regenerativ</span></div></div>`);
   }
 
@@ -1033,6 +1061,13 @@ function renderWoche() {
     n.abgeschlossen ||= Date.now(); speichern(); renderWoche();
     toast(erstes ? 'Woche abgeschlossen. Es ist nichts mehr offen.' : 'Gespeichert');
   };
+  // Mischung: Abschnitt antippen öffnet die Gruppe darunter
+  document.querySelectorAll('#woche-inhalt [data-mgruppe]').forEach(b => b.onclick = () => {
+    const d = [...document.querySelectorAll('#woche-inhalt details.wgruppe[data-gruppe]')].find(x => x.dataset.gruppe === b.dataset.mgruppe);
+    if (!d) return;
+    d.open = true; d.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    d.classList.remove('blitz'); void d.offsetWidth; d.classList.add('blitz');
+  });
   // „▸ Alle“: öffnet bzw. schließt alle Zeilen einer Karte; passt sich an, wenn Zeilen einzeln geöffnet werden
   document.querySelectorAll('#woche-inhalt .btn-alle').forEach(btn => {
     const zeilen = [...btn.closest('.card').querySelectorAll('details.wgruppe')];
@@ -1070,6 +1105,10 @@ const licht = new Set();
 // Bedeutung eines Moments: verändert nur das Aussehen (Breite und Leuchten), nie Balance, Anzahl oder Richtwert
 const BEDEUTUNG = { normal: 'normal', mehr: 'mehr', stark: 'stark' };
 const BREITE = { normal: 10, mehr: 12.5, stark: 15 };
+const BED_FAKTOR = { normal: 1, mehr: 1.25, stark: 1.5 };   // Mischung der Woche: Bedeutung hebt das Gewicht leicht an
+// gedeckte Gruppenfarben für die Mischung, in der Reihenfolge der Gruppen
+// bewusst weder warm-orange (aktiv) noch kühl-türkis (erholsam), damit sie nicht mit der Balance verwechselt werden
+const GRUPPEN_FARBEN = ['198,140,172', '138,160,212', '176,181,116', '166,150,212', '214,172,190', '150,170,150', '160,160,165'];
 // Bedeutung zum Zeitpunkt eines Eintrags: gewichtAb merkt sich, ab wann welche Bedeutung gilt („ab jetzt“).
 // Ohne Liste gilt die aktuelle Bedeutung für alle Einträge („auch für frühere“).
 function gewichtZu(m, ts) {
