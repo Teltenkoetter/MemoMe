@@ -549,7 +549,16 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
   const eintraege = () => { const a = tagBeginn(), b = new Date(a); b.setDate(b.getDate() + 1); return tapsZwischen(a, b).filter(t => t.mid === mid).sort((x, y) => x.ts - y.ts); };
   // Angezeigt werden Runden wie auf der Kachel: viermal 30 min hintereinander = ein Eintrag mit 2 Std
   const rundenListe = () => runden(eintraege());
-  const dauerMin = () => Math.max(0, Math.round((parseFloat(String($('#nz-dauer').value).replace(',', '.')) || 0) * fak));
+  // Beginn und Ende als Uhrzeit; die Dauer ergibt sich daraus (über Mitternacht: Ende vor Beginn)
+  let dauer = m.dauer || 0;
+  const zuM = z => { const [h, mi] = (z || '0:0').split(':').map(Number); return h * 60 + mi; };
+  const plusM = (z, n) => zuHHMM(((zuM(z) + n) % 1440 + 1440) % 1440);
+  const dauerMin = () => { const b = $('#nz-zeit').value, e = $('#nz-ende').value; return b && e ? (zuM(e) - zuM(b) + 1440) % 1440 : dauer; };
+  const endeSetzen = () => { $('#nz-ende').value = plusM($('#nz-zeit').value, dauer); dauerText(); };
+  const dauerText = () => {
+    const d = dauerMin(), b = $('#nz-zeit').value, e = $('#nz-ende').value;
+    $('#nz-dauer-text').textContent = d ? `= ${fmtDauer(d)}${b && e && zuM(e) < zuM(b) ? ' · über Mitternacht' : ''}` : 'Zeitpunkt, ohne Dauer';
+  };
   // Chips für den Beginn: „gerade fertig“ = jetzt minus Dauer
   const CHIPS = [['fertig', 'gerade fertig'], [60, 'vor 1 h'], [120, 'vor 2 h'], [180, 'vor 3 h']];
   sheet(m.name, `
@@ -558,8 +567,8 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
       <div class="chip-reihe" id="nz-chips">${CHIPS.map(([v, t]) => `<button type="button" class="btn-klein" data-vor="${v}">${t}</button>`).join('')}</div>
       <div class="form-reihe" style="margin-top:0.55rem">
         <div class="form-group"><label for="nz-zeit">Beginn</label><input type="time" id="nz-zeit"></div>
-        <div class="form-group"><label for="nz-dauer">Dauer (${einh})</label><input type="number" id="nz-dauer" min="0" step="any" inputmode="decimal" value="${+((m.dauer || 0) / fak).toFixed(2)}"></div>
-      </div></div>`}
+        <div class="form-group"><label for="nz-ende">Ende</label><input type="time" id="nz-ende"></div>
+      </div><p class="form-hinweis" id="nz-dauer-text"></p></div>`}
     ${tagesm ? `<div class="form-group"><label for="nz-bis">bis einschließlich</label><input type="date" id="nz-bis"><p class="form-hinweis" id="nz-bis-text"></p></div>` : ''}
     ${m.notizen ? `<div class="form-group"><label for="nz-notiz">Notiz <span class="leise-inline">· wenn du magst</span></label><input type="text" id="nz-notiz" maxlength="60" placeholder="z. B. ein Name, ein Ort" autocomplete="off"></div>` : ''}
     <div class="btn-reihe"><button class="btn-primary" id="nz-ok" type="button">${tagesm ? 'Eintragen' : 'Nachtragen'}</button></div>
@@ -587,12 +596,12 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
   };
   const notizWert = () => ($('#nz-notiz')?.value || '').trim() || undefined;
   const notizSetzen = v => { if ($('#nz-notiz')) $('#nz-notiz').value = v || ''; };
-  const knopf = () => { if (!tagesm) $('#nz-ok').textContent = `${bearbeite != null ? 'Änderung speichern' : 'Nachtragen'} · ab ${$('#nz-zeit').value}`; };
+  const knopf = () => { if (!tagesm) $('#nz-ok').textContent = `${bearbeite != null ? 'Änderung speichern' : 'Nachtragen'} · ${$('#nz-zeit').value}${dauerMin() ? '–' + $('#nz-ende').value : ''}`; };
   const chipsZeigen = () => document.querySelectorAll('#nz-chips [data-vor]').forEach(x => x.classList.toggle('an', x.dataset.vor === String(chip)));
   const beginnSetzen = (blitz = false) => {
     if (tagesm || chip == null) return;
-    const z = $('#nz-zeit'), vor = chip === 'fertig' ? dauerMin() : +chip;
-    z.value = hhmm(new Date(Date.now() - vor * 60000)); chipsZeigen(); knopf();
+    const z = $('#nz-zeit'), vor = chip === 'fertig' ? dauer : +chip;
+    z.value = hhmm(new Date(Date.now() - vor * 60000)); endeSetzen(); chipsZeigen(); knopf();
     if (blitz) { z.classList.remove('blitz'); void z.offsetWidth; z.classList.add('blitz'); }
   };
   // Korrektur: ein vorhandener Eintrag wird geändert, statt einen neuen anzulegen
@@ -607,7 +616,7 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
     bearbeite = null; $('#nz-ok').textContent = tagesm ? 'Eintragen' : 'Nachtragen'; modusZeigen();
     notizSetzen(tagesm ? eintraege()[0]?.notiz : '');
     if (tagesm) bisSetzen();
-    if (!tagesm) { $('#nz-dauer').value = +((m.dauer || 0) / fak).toFixed(2); chip = 'fertig'; beginnSetzen(); }
+    if (!tagesm) { dauer = m.dauer || 0; chip = 'fertig'; beginnSetzen(); }
   };
   const liste = () => {
     const r = rundenListe();
@@ -623,7 +632,7 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
     document.querySelectorAll('#nz-liste [data-aendern]').forEach(b => b.onclick = () => {
       const t = rundenListe()[+b.dataset.aendern]; if (!t) return;
       bearbeite = +b.dataset.aendern; chip = null; chipsZeigen();
-      $('#nz-zeit').value = hhmm(new Date(t.ts - (t.min || 0) * 60000)); $('#nz-dauer').value = +((t.min || 0) / fak).toFixed(2); notizSetzen(t.notiz);
+      $('#nz-zeit').value = hhmm(new Date(t.ts - (t.min || 0) * 60000)); dauer = t.min || 0; endeSetzen(); notizSetzen(t.notiz);
       knopf(); liste(); modusZeigen();
       const z = $('#nz-zeit'); z.scrollIntoView({ block: 'center', behavior: 'smooth' });
       z.classList.remove('blitz'); void z.offsetWidth; z.classList.add('blitz');
@@ -642,8 +651,8 @@ function momentZeitSheet(mid, startTag = 0, opt = {}) {
   });
   document.querySelectorAll('#nz-chips [data-vor]').forEach(b => b.onclick = () => { chip = b.dataset.vor === 'fertig' ? 'fertig' : +b.dataset.vor; beginnSetzen(true); });
   if (!tagesm) {
-    $('#nz-zeit').addEventListener('input', () => { chip = null; chipsZeigen(); knopf(); });
-    $('#nz-dauer').addEventListener('input', () => { if (chip === 'fertig') beginnSetzen(); });   // „gerade fertig“ folgt der Dauer
+    $('#nz-zeit').addEventListener('input', () => { chip = null; chipsZeigen(); endeSetzen(); knopf(); });   // Beginn ändern: das Ende rückt mit
+    $('#nz-ende').addEventListener('input', () => { dauer = dauerMin(); chip = null; chipsZeigen(); dauerText(); knopf(); });   // Ende ändern: der Beginn bleibt
   }
   $('#nz-ok').onclick = () => {
     let ts, min;
@@ -1614,7 +1623,8 @@ function momentSheet(id, gruppeVorwahl) {
     <div class="form-reihe">
       <div class="form-group"><label for="m-etwa">Richtwert / Woche</label><input type="number" id="m-etwa" min="0" max="50" value="${m.etwa || ''}" placeholder="frei">
         <p class="form-hinweis">Etwa so oft. Kein Soll.</p></div>
-      <div class="form-group"><label for="m-genug">Genug ab (min / Tag)</label><input type="number" id="m-genug" min="0" max="900" step="15" value="${m.genugTag || ''}" placeholder="frei">
+      <div class="form-group"><label for="m-genug">Genug ab (pro Tag)</label><input type="number" id="m-genug" min="0" max="900" step="any" inputmode="decimal" value="${m.genugTag ? +(m.genugTag / (m.genugTag >= 60 && m.genugTag % 30 === 0 ? 60 : 1)).toFixed(2) : ''}" placeholder="frei">
+        <div class="seg klein einheit-seg" id="m-genug-einheit">${[['min', 'min'], ['std', 'Std']].map(([k, t]) => `<button type="button" data-wert="${k}" class="${(m.genugTag >= 60 && m.genugTag % 30 === 0 ? 'std' : 'min') === k ? 'an' : ''}">${t}</button>`).join('')}</div>
         <p class="form-hinweis">Zeigt leise „genug für heute“.</p></div>
     </div>
     <div class="btn-reihe">
@@ -1633,6 +1643,12 @@ function momentSheet(id, gruppeVorwahl) {
     if (alt && neu >= 0.25) feld.value = +neu.toFixed(2);
     einheit = b.dataset.wert; document.querySelectorAll('#m-einheit button').forEach(x => x.classList.toggle('an', x === b));
   });
+  let genugEinheit = m.genugTag >= 60 && m.genugTag % 30 === 0 ? 'std' : 'min';
+  document.querySelectorAll('#m-genug-einheit button').forEach(b => b.onclick = () => {
+    const feld = $('#m-genug'), alt = parseFloat(String(feld.value).replace(',', '.')) || 0, f = { min: 1, std: 60 };
+    if (alt) feld.value = +(alt * f[genugEinheit] / f[b.dataset.wert]).toFixed(2);
+    genugEinheit = b.dataset.wert; document.querySelectorAll('#m-genug-einheit button').forEach(x => x.classList.toggle('an', x === b));
+  });
   let gewicht = m.gewicht || 'normal';
   document.querySelectorAll('#m-gewicht button').forEach(b => b.onclick = () => {
     gewicht = b.dataset.wert; document.querySelectorAll('#m-gewicht button').forEach(x => x.classList.toggle('an', x === b));
@@ -1649,7 +1665,7 @@ function momentSheet(id, gruppeVorwahl) {
     delete m.unter;
     const vorherModus = m.modus;
     Object.assign(m, { name, icon: icon || 'kein', symbol: icon && icon !== 'kein' ? '' : m.symbol, modus, gruppe: $('#m-gruppe').value,
-      dauer: Math.round((parseFloat(String($('#m-dauer').value).replace(',', '.')) || 0) * EINHEIT[einheit][1]), einheit: einheit === 'min' ? undefined : einheit, etwa: zahl($('#m-etwa').value), genugTag: zahl($('#m-genug').value),
+      dauer: Math.round((parseFloat(String($('#m-dauer').value).replace(',', '.')) || 0) * EINHEIT[einheit][1]), einheit: einheit === 'min' ? undefined : einheit, etwa: zahl($('#m-etwa').value), genugTag: (v => v > 0 ? Math.round(v * (genugEinheit === 'std' ? 60 : 1)) : undefined)(parseFloat(String($('#m-genug').value).replace(',', '.'))),
       angebot: $('#m-angebot').checked || undefined, herz: $('#m-herz').checked || undefined, notizen: $('#m-notizen').checked || undefined,
       gruppe2: $('#m-gruppe2').value && $('#m-gruppe2').value !== $('#m-gruppe').value ? $('#m-gruppe2').value : undefined });
     const vorher = m.gewicht || 'normal';
